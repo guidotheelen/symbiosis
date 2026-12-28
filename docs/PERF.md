@@ -51,6 +51,10 @@ Each item is either in, with before and after numbers and its check, or dropped 
 | `node tools/perf/pix.mjs A B [folder]` | 21 scenes, 24 frames each, are the same pixel for pixel in two copies of the game. | None |
 | `node tools/perf/ab.mjs sim A B` | Speed of the simulation, rounds A B B A. Every tick keeps its fastest time over the rounds. | Under 1% (median), 5% (p99) at load 27 |
 | `node tools/perf/ab.mjs draw A B` | Speed of one picture, script alone and with the GPU. The quietest of 16 short blocks counts. | 5% script; with GPU 6%, p95 up to 24%, when other programs use the GPU |
+| `node tools/perf/half.mjs` | Pictures between ticks change nothing: whole ticks are the same at 60 and 120 Hz. | None |
+| `node tools/perf/live.mjs` | The live game in a visible window, at the refresh rate of the display. | |
+
+In `ab.mjs draw` the copy that is named second comes out 5 to 8% slower with the GPU, in either order: swap the two before believing such a number.
 
 A frozen copy to compare with: `git archive 5207d1a src tools index.html | tar -x -C <folder>`.
 A change stays when it gains 3% or more on the simulation or 5% or more on the picture, or removes garbage without costing time.
@@ -64,9 +68,13 @@ A change stays when it gains 3% or more on the simulation or 5% or more on the p
 | 4 Fewer rectangles (3d) | Dropped. `line()`, `circle()` and `disc()` make 3 to 28% of the instances; the rest are bodies of animals | Ceiling, with all three drawing nothing: script 0.93 -> 0.86, 0.90 -> 0.80 and 0.87 -> 0.83 ms, with GPU within noise (load 10-11). One instance per shape gets part of that, and floats in a shader round differently from JS | Measured with a copy, nothing changed |
 | 5 `preserveDrawingBuffer` (3e) | In: off. Small gain, no cost | Presented frames at 2880x1800 without a frame limit: best 1.94 -> 1.83 ms, median 2.03 -> 1.99 (load 13, one run; the repeat hung and was stopped). Under the bar of 5% in the median, kept because it is one word and saves a copy of the window per frame | Frame loop frozen for 1.5 to 2 s: the picture stays in Chrome (`shot.mjs`, which `hud.mjs` shares) and in the snapshot of the Mac app. Pixels same. `trailer/camera.mjs` reads in the same task as the draw, which stays valid |
 | 6 Bake the terrain (3c) | Dropped. Only the contour of matter and its facets stand still; the lamp's shadows follow you, the ghosts and optics follow the camera, water and tide move | The terrain pass alone takes 0.25, 0.33, 0.29, 0.42 and 0.32 ms (vent to leaf, 480x300, load 14). With contour and facets free it takes 0.19, 0.21, 0.20, 0.24 and 0.25: a ceiling of 0.07 to 0.18 ms, before the cost of redrawing changed tiles | Measured with changed shaders in a test page, nothing changed |
+| 7 120 Hz (5b) | In. Each instance has an owner that knows where it was one tick ago; an in-between picture is the same list with owners and camera moved back a part of that step (`R.own`, `R.end`). Nothing is worked out twice, a reused slot or a jump over 40 px does not slide. At 60 Hz the path is as before | Chrome window at 120 Hz, 8 s: 480 -> 961 pictures on 961 refreshes, 0 missed, script per refresh p99 4.4 -> 4.6 ms, mean of a refresh with a picture 2.15 -> 1.25 (load 11-18). At 60 Hz script +0.00 to 0.08 ms (load 15) | `half.mjs`: whole ticks same at 60 and 120 Hz in 21 scenes, 49 of 49 in-between pictures new in play. `pix.mjs` and state same |
 
 ### First WebKit numbers (item 1, Mac app, M3 Pro, load 25, 4,000 organisms falling to 2,000)
 - The clock of WebKit has steps of 1 ms: means are good, percentiles of short times are not.
 - One tick 2.9 ms mean, one picture 2.1 ms script and 4.7 ms with the GPU, all script of a frame 5.0 ms mean, worst 12.
 - 477 frames in 8 s with 4 refreshes missed: the page gets 60 frames a second on a display that can do 120.
 - `crossOriginIsolated` is false and `SharedArrayBuffer` does not exist under `symbiosis://`.
+
+### 120 Hz in the Mac app
+WKWebView gives the page 60 frames a second on a 120 Hz display. The public headers of the SDK have no setting for it, and WebKit bug 294338, which asks for one, is open. A private preference is reported to lift the cap; it is not used here, that is a decision for the owner. Until then item 7 shows only in a browser that runs at 120 Hz.

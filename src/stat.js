@@ -15,5 +15,5 @@ export class Recorder {
   missed() { const g = this.gap, p = g.at(.5); let m = 0; for (let i = 0; i < N; i++) if (g.b[i]) m += g.b[i] * Math.max(0, Math.round((i + .5) * STEP / p) - 1); return m; }
   // The clock is part of the answer: browsers round it. With a step of 1 ms only n, mean, gap and missed say something about short times.
   clock() { let a = performance.now(), s = 1e9; for (let i = 0; i < 20; ) { const b = performance.now(); if (b > a) { s = Math.min(s, b - a); a = b; i++; } } return Math.round(s * 1e4) / 1e4; }
-  report() { return { clock: this.clock(), hz: Math.round(1000 / (this.gap.sum / this.gap.n || 1)), missed: this.missed(), sim: this.sim.out(), draw: this.draw.out(), work: this.work.out(), gap: this.gap.out() }; }
+  report() { return { clock: this.clock(), hz: this.gap.n ? Math.round(1000 * this.gap.n / this.gap.sum) : 0, missed: this.missed(), sim: this.sim.out(), draw: this.draw.out(), work: this.work.out(), gap: this.gap.out() }; }
 }

@@ -217,7 +217,8 @@ function tick() {
 }
 
 // ---- drawing ------------------------------------------------------------------------------
-function draw() {
+let sent = null; // the uniforms of the last tick's picture
+function draw(a = 1) {
   const s = G.sim, st = G.state, k = save.set.shake; if (k < 2) { view.shake = k ? min(view.shake, 10) : 0; const b = view.big, m = k ? 5 : 0; if (b) { b.kx = max(-m, min(m, b.kx || 0)); b.ky = max(-m, min(m, b.ky || 0)); } } // the push of a blast is shake too
   ui.hits = [];
   if (st !== 'trans') { const t = G.it - 20; R.zoom = st === 'partner' ? 2 : 1; R.mosaic = st !== 'title' ? 1 : t < 20 ? 8 : t < 45 ? 5 : t < 70 ? 3 : t < 95 ? 2 : 1; }
@@ -231,16 +232,20 @@ function draw() {
   else if (st === 'trans') { if (G.tr.t < T1) ui.change(G.tr.from, G.tr.to, G.tr.t, G.tr.cells, G.tr.forced); else { const q = (G.tr.t - T1) / T2; ui.hole(round(R.w / 2), round(R.h / 2), R.h * .3 + q * q * R.w * .6); } }
   else if (['settings', 'pads'].includes(st) && G.back === 'title') { ui.black(); if (st === 'pads') ui.controller(padItems(), G.sel); else ui.settings(rows(), G.sel); }
   else { if (st === 'play') ui.hud(s); if (st === 'draft') ui.draft(G.cards, G.sel, s, G.lock); else if (st === 'pause') ui.pause(pauseItems(), G.sel, s, G.saved, G.gone); else if (st === 'pads') ui.controller(padItems(), G.sel); else if (st === 'settings') ui.settings(rows(), G.sel); }
-  R.end(view.uni(s), [.13, .14, .14]);
+  sent = view.uni(s); show(a);
 }
+function show(a) { shown = stat.part = a; R.end(a < 1 ? view.between(sent, a) : sent, a); }
 const MOOD = { title: 'title', partner: 'title', notebook: 'title', dead: 'gameover', won: 'victory' };
-let last = 0, acc = 0; const rec = new Recorder(), stat = { sim: 0, draw: 0, fps: 60, steps: 0, draws: 0, rec, report: () => rec.report() }; // rec: histograms (stat.js)
+let last = 0, acc = 0, period = 16.667, shown = 1; const rec = new Recorder(), stat = { sim: 0, draw: 0, fps: 60, steps: 0, draws: 0, rec, report: () => rec.report() }; // rec: histograms (stat.js)
 export function advance(now) {
-  const gap = now - last; if (gap > 0 && gap < 1000) rec.gap.add(gap); let dt = max(0, min(100, gap)); last = now; stat.fps += (1000 / max(1, dt) - stat.fps) * .05; if (abs(dt - 16.667) < 1.2) dt = 16.667; // steady on 60 Hz
+  const gap = now - last; if (gap > 0 && gap < 1000) rec.gap.add(gap); let dt = max(0, min(100, gap)); last = now; stat.fps += (1000 / max(1, dt) - stat.fps) * .05; period += (max(4, min(20, dt)) - period) * .1; if (abs(dt - 16.667) < 1.2) dt = 16.667; else if (abs(dt - 8.333) < 2.6 && abs(period - 8.333) < 1) dt = 8.3335; // steady on 60 and 120 Hz; the clock of a 120 Hz display was seen to jitter by 2 ms
+  R.fast = period <= 15;
   const re = R.resize(); if (re) view.snap(G.sim); gamepad(); acc += dt; const a = performance.now(); let n = 0;
   while (acc >= 16.6 && n < 4) { n++; acc -= 16.667; stat.steps++; if (!G.hold) for (let i = 0; i < G.speed; i++) tick(); } if (acc > 60) acc = 0;
-  // Camera and particles move per drawn frame, so a 120 Hz display draws on every second refresh.
-  const b = performance.now(); if (n) rec.sim.add((b - a) / n); if (n || re) { draw(); stat.draws++; const c = performance.now(); rec.draw.add(c - b); rec.work.add(c - a); stat.sim += (b - a - stat.sim) * .1; stat.draw += (c - b - stat.draw) * .1; }
+  // Camera and particles move per tick, in draw(). A display faster than that gets pictures in between: how far the time of this refresh is on its way from the last tick to this one.
+  // At 60 Hz that is always the whole way.
+  const w = period > 15 ? 1 : (acc + (abs(period - 8.333) < 1 ? 8.3335 : period)) / 16.667, a1 = w > .97 ? 1 : max(.05, w), more = !n && a1 > shown;
+  const b = performance.now(); if (n) rec.sim.add((b - a) / n); if (n || re || more) { if (n || re) draw(a1); else show(a1); stat.draws++; const c = performance.now(); rec.draw.add(c - b); rec.work.add(c - a); stat.sim += (b - a - stat.sim) * .1; stat.draw += (c - b - stat.draw) * .1; }
   const s = G.sim, st = G.state, mood = menuWorld() ? 'title' : MOOD[st];
   if (st !== 'title' || G.it > 130) audio.setMusic(mood || (s.boss ? 'boss' : s.st.id), mood ? 0 : min(1, s.hostile() / 450)); // the title opens in silence
   audio.setPaused(['draft', 'pause', 'trans'].includes(st) || (['settings', 'pads'].includes(st) && G.back === 'pause'));
