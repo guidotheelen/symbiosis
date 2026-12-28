@@ -11,6 +11,7 @@ import { audio } from './audio.js';
 import { SYM, STRATA } from './data.js';
 import { save, store, erase, finish, keep, kept, drop } from './save.js';
 import { Pads, ACTIONS } from './pad.js';
+import { Recorder } from './stat.js';
 
 const cv = document.getElementById('c'), Q = new URLSearchParams(location.search), DEV = Q.has('dev');
 const R = new Renderer(cv, TERRAIN, COMPOSITE); R.atlas({ ...sprites(), ...logoSprites() });
@@ -233,13 +234,13 @@ function draw() {
   R.end(view.uni(s), [.13, .14, .14]);
 }
 const MOOD = { title: 'title', partner: 'title', notebook: 'title', dead: 'gameover', won: 'victory' };
-let last = 0, acc = 0; const stat = { sim: 0, draw: 0, fps: 60, steps: 0, draws: 0 };
+let last = 0, acc = 0; const rec = new Recorder(), stat = { sim: 0, draw: 0, fps: 60, steps: 0, draws: 0, rec, report: () => rec.report() }; // rec: histograms (stat.js)
 export function advance(now) {
-  let dt = max(0, min(100, now - last)); last = now; stat.fps += (1000 / max(1, dt) - stat.fps) * .05; if (abs(dt - 16.667) < 1.2) dt = 16.667; // steady on 60 Hz
+  const gap = now - last; if (gap > 0 && gap < 1000) rec.gap.add(gap); let dt = max(0, min(100, gap)); last = now; stat.fps += (1000 / max(1, dt) - stat.fps) * .05; if (abs(dt - 16.667) < 1.2) dt = 16.667; // steady on 60 Hz
   const re = R.resize(); if (re) view.snap(G.sim); gamepad(); acc += dt; const a = performance.now(); let n = 0;
   while (acc >= 16.6 && n < 4) { n++; acc -= 16.667; stat.steps++; if (!G.hold) for (let i = 0; i < G.speed; i++) tick(); } if (acc > 60) acc = 0;
   // Camera and particles move per drawn frame, so a 120 Hz display draws on every second refresh.
-  const b = performance.now(); if (n || re) { draw(); stat.draws++; const c = performance.now(); stat.sim += (b - a - stat.sim) * .1; stat.draw += (c - b - stat.draw) * .1; }
+  const b = performance.now(); if (n) rec.sim.add((b - a) / n); if (n || re) { draw(); stat.draws++; const c = performance.now(); rec.draw.add(c - b); rec.work.add(c - a); stat.sim += (b - a - stat.sim) * .1; stat.draw += (c - b - stat.draw) * .1; }
   const s = G.sim, st = G.state, mood = menuWorld() ? 'title' : MOOD[st];
   if (st !== 'title' || G.it > 130) audio.setMusic(mood || (s.boss ? 'boss' : s.st.id), mood ? 0 : min(1, s.hostile() / 450)); // the title opens in silence
   audio.setPaused(['draft', 'pause', 'trans'].includes(st) || (['settings', 'pads'].includes(st) && G.back === 'pause'));

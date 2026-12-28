@@ -54,3 +54,14 @@ Each item is either in, with before and after numbers and its check, or dropped 
 
 A frozen copy to compare with: `git archive 5207d1a src tools index.html | tar -x -C <folder>`.
 A change stays when it gains 3% or more on the simulation or 5% or more on the picture, or removes garbage without costing time.
+
+## Results
+| Item | Verdict | Before -> after | Check |
+|---|---|---|---|
+| 1 Recorder (5a) | In: `__game.stat.report()`, src/stat.js; `--smoke` prints it with the time per picture including the GPU and what the display can do | First WebKit numbers, see below | Pixels same |
+
+### First WebKit numbers (item 1, Mac app, M3 Pro, load 25, 4,000 organisms falling to 2,000)
+- The clock of WebKit has steps of 1 ms: means are good, percentiles of short times are not.
+- One tick 2.9 ms mean, one picture 2.1 ms script and 4.7 ms with the GPU, all script of a frame 5.0 ms mean, worst 12.
+- 477 frames in 8 s with 4 refreshes missed: the page gets 60 frames a second on a display that can do 120.
+- `crossOriginIsolated` is false and `SharedArrayBuffer` does not exist under `symbiosis://`.
