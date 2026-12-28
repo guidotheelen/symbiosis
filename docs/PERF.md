@@ -43,3 +43,14 @@ Goal: an even frame first, then 120 Hz, then far bigger swarms. The look and the
 
 ## Done means
 Each item is either in, with before and after numbers and its check, or dropped with the measurement that says why. Put the results in a table at the end of this file. Do not use Rattle: it only targets x86-64 Linux.
+
+## Checks (added before the first change)
+| Script | Proves | Its own noise |
+|---|---|---|
+| `node tools/perf/ref.mjs check` | The state of 34 scenes, every 100 ticks, equals the reference of 5207d1a. `record [tree]` makes a new reference after a change of the rules. | None. A radius changed by 0.005% in `near()` shows in 33 of 34 scenes. |
+| `node tools/perf/pix.mjs A B [folder]` | 21 scenes, 24 frames each, are the same pixel for pixel in two copies of the game. | None |
+| `node tools/perf/ab.mjs sim A B` | Speed of the simulation, rounds A B B A. Every tick keeps its fastest time over the rounds. | Under 1% (median), 5% (p99) at load 27 |
+| `node tools/perf/ab.mjs draw A B` | Speed of one picture, script alone and with the GPU. | 3% script, 3% with GPU, 9% p95 |
+
+A frozen copy to compare with: `git archive 5207d1a src tools index.html | tar -x -C <folder>`.
+A change stays when it gains 3% or more on the simulation or 5% or more on the picture, or removes garbage without costing time.
