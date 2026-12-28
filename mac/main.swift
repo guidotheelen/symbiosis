@@ -50,11 +50,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         await new Promise(r=>setTimeout(r,1500)); const g=window.__game; if(!g) return 'NO GAME'; let raf=0; (function f(){raf++;requestAnimationFrame(f)})(); await new Promise(r=>setTimeout(r,1000));
         const before=localStorage.getItem('smoke'), wrote=String(Date.now()); localStorage.setItem('smoke',wrote); g.go(3,['cnido','spiro','vibrio','bdello','aerobe','cyano'],7); g.G.sim.god=true; g.run(1500);
         const s=g.G.sim; while(s.alive<4000){const p=s.w.open[Math.floor(Math.random()*s.w.open.length)]; s.spawn(1+Math.floor(Math.random()*2),p.x*4,p.y*4);}
-        const keep=setInterval(()=>{s.pending=0; if(g.G.state!=='play') g.G.state='play';},5); await new Promise(r=>setTimeout(r,6000)); clearInterval(keep);
-        return JSON.stringify({before,wrote,raf,visibility:document.visibilityState,time:await (async()=>{const t=[];for(let i=0;i<300;i++){const a=performance.now();s.pending=0;s.step();s.events.length=0;t.push(performance.now()-a);}t.sort((a,b)=>a-b);return {simAvg:t.reduce((a,b)=>a+b)/300,simWorst:t[299]}})(),organisms:s.alive,sim:g.stat.sim,draw:g.stat.draw,fps:g.stat.fps,storage:localStorage.getItem('smoke'),state:g.G.state});
+        const keep=setInterval(()=>{s.pending=0; if(g.G.state!=='play') g.G.state='play';},5); await new Promise(r=>setTimeout(r,500)); g.stat.rec.reset(); await new Promise(r=>setTimeout(r,8000)); const live=g.stat.report(); clearInterval(keep);
+        // one picture including the wait for the GPU: a block of 100, because WebKit rounds its clock
+        const gl=g.R.g,px=new Uint8Array(4),fin=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)}; fin(); const d0=performance.now(); for(let i=0;i<100;i++){g.draw();fin();} const drawGpu=(performance.now()-d0)/100;
+        return JSON.stringify({live,drawGpu,internal:g.R.w+'x'+g.R.h+' x'+g.R.S,isolated:self.crossOriginIsolated,shared:typeof SharedArrayBuffer,before,wrote,raf,visibility:document.visibilityState,time:await (async()=>{const t=[];for(let i=0;i<300;i++){const a=performance.now();s.pending=0;s.step();s.events.length=0;t.push(performance.now()-a);}t.sort((a,b)=>a-b);return {simAvg:t.reduce((a,b)=>a+b)/300,simWorst:t[299]}})(),organisms:s.alive,sim:g.stat.sim,draw:g.stat.draw,fps:g.stat.fps,storage:localStorage.getItem('smoke'),state:g.G.state});
         """
         web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
-            switch r { case .success(let v): print("smoke: \(v)"); case .failure(let e): print("smoke failed: \(e)") }
+            switch r { case .success(let v): print("smoke: \(v)"); print("screen: \(self.window.screen?.maximumFramesPerSecond ?? 0) Hz at most, \(self.window.screen?.localizedName ?? "none")"); case .failure(let e): print("smoke failed: \(e)") }
             self.web.takeSnapshot(with: nil) { img, _ in
                 if let t = img?.tiffRepresentation, let b = NSBitmapImageRep(data: t), let p = b.representation(using: .png, properties: [:]) { try? p.write(to: URL(fileURLWithPath: out)) }
                 NSApp.terminate(nil)

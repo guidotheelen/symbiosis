@@ -16,8 +16,8 @@
 //   BRINE + MAT  the mat dies and falls as DET.
 // Contact effects on the player and on organisms are applied here (contact, flash), nowhere else.
 import { TW, TH, T, W, SOFT, DET, SULF, FILM, ROOT, BONE, BRINE, GAS, MAT, SEAL, BIND, RUBBLE, FLOC, THREAD, solid } from './gen.js';
-import { PREY, THREAT, STILL, BOSSY } from './data.js';
-const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, { min, max, hypot, floor, abs } = Math;
+import { PREY, THREAT, STILL, BOSSY } from './data.js'; import { hypot } from './px.js';
+const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, { min, max, floor, abs } = Math;
 export const TUNE = {
   acid: 2.5, acidEvery: 24, acidDrag: .93,      // damage per cell per interval while in brine; one sulfur host halves it, two are immune
   acidFoe: 4, burnFoe: 4,                       // per 8 ticks: phage, ciliate, amoeba in brine; clostridium in oxygen

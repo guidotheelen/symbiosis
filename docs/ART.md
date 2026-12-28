@@ -43,7 +43,7 @@
 
 ## 4. Line, stipple, hatch
 - Lines are 1 px. Only bosses may use 2 px.
-- In water, stipple means **dissolved chemistry**: world-anchored grid, single pixels. The only other specks in water are drifting plankton, one tone up.
+- In water, stipple means **dissolved chemistry**: world-anchored grid, single pixels. The only other specks in water are drifting plankton, one tone up. The shoal (`shoal()` in src/shaders.js) is of that kind: rods of 2 to 3 px in patches, one tone up, never an ink, never an edge.
 - In water, diagonal hatch means **toxin** and is violet.
 - Inside matter, lines and specks may show material (laminae, cleavage, crumbs), one tone away from their ground, never in a signal colour.
 - Debris and death are darker than the living thing they came from.

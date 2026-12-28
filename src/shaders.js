@@ -2,7 +2,7 @@
 // Everything picks from flat ramps. The lamp is you: hard steps, hard shadows marched through the tile map.
 export const MAXT = 24;
 export const TERRAIN = `#version 300 es
-precision highp float; uniform vec2 V,C; uniform vec4 LAMP,LN,LM,HIT,BL,BK; uniform vec3 LI[14]; uniform float TIME,TIDE,ID,FA,MEM; uniform vec4 S0,S1,K0,K1; uniform vec2 FO; uniform sampler2D FX; uniform vec3 FI[24],TH; uniform float OP,PH; uniform vec3 GI; uniform sampler2D TILE,FIELD,BIO; uniform vec3 WAT[5],MAT[${MAXT * 4}],DIRT,KIND[${MAXT}]; out vec4 o;
+precision highp float; uniform vec2 V,C; uniform vec4 LAMP,LN,LM,HIT,BL,BK; uniform vec3 LI[14]; uniform float TIME,TIDE,ID,FA,MEM,SHOAL; uniform vec4 S0,S1,K0,K1; uniform vec2 FO; uniform sampler2D FX; uniform vec3 FI[24],TH; uniform float OP,PH; uniform vec3 GI; uniform sampler2D TILE,FIELD,BIO; uniform vec3 WAT[5],MAT[${MAXT * 4}],DIRT,KIND[${MAXT}]; out vec4 o;
 //HASH
 const vec2 TS=vec2(304,368); const vec3 VERM=vec3(1.,.373,.235),BONE=vec3(1.,.984,.914),INK=vec3(.039,.051,.055),VIO=vec3(.549,.498,.753);
 vec2 raw(ivec2 i){ if(i.y<0)return vec2(0); if(i.x<0||i.x>=int(TS.x)||i.y>=int(TS.y))return vec2(1,8); return floor(texelFetch(TILE,i,0).rg*255.+.5); }
@@ -19,6 +19,11 @@ float ghost(vec2 q){
  vec2 g=floor(q/88.); float a=9e3,b=9e3; for(int j=-1;j<2;j++)for(int i=-1;i<2;i++){ vec2 c=g+vec2(i,j); float d=length((c+.5+(vec2(h(c),h(c+51.))-.5)*.75)*88.-q); if(d<a){b=a;a=d;}else b=min(b,d); } return b-a<9.?1.:0.; }
 // out of focus, without blur: a flat disc or bean with one hard ring. 0 nothing, 1 inside, 2 ring
 float disc(vec2 q,float G,float dens,float R0,float R1,float W){ vec2 g=floor(q/G); if(h(g+3.)>dens)return 0.; float R=R0+floor(h(g+5.)*(R1-R0)); vec2 e=q-(g+.5)*G-floor((vec2(h(g+1.),h(g+2.))-.5)*max(G-2.4*R,0.)); if(h(g+7.)>.5){ float a=h(g+8.)*6.28; vec2 u=vec2(cos(a),sin(a)); e-=u*clamp(dot(e,u),-R*.45,R*.45); R*=.7; } float l=length(e); return l>R?0.:l>R-W?2.:1.; }
+// the crowd nobody counts: rods of 2 or 3 px that run to a new place, stop, and tumble. One to a block of 12 px, only in patches, so most water stays empty.
+// Always one tone above the water they lie in, so never food (ochre), danger (red, black edge) or an animal (grey, with an edge). No state anywhere: place and time give all of it
+bool shoal(vec2 w){ vec2 g=floor(w/12.); if(h(g+71.)>(vn(g*.085+ID*19.)-.5)*3.2)return false; float p=TIME*(.3+.35*h(g+72.))+h(g+73.)*40.,n=floor(p),f=min(1.,fract(p)*1.7); f=f*f*(3.-2.*f);
+ vec2 k=vec2(n*3.,n*7.),a=vec2(h(g*3.+k+1.),h(g*3.+k+2.)),b=vec2(h(g*3.+k+vec2(4.,8.)),h(g*3.+k+vec2(5.,9.))); vec2 d=b-a,u=abs(d.x)>2.4*abs(d.y)?vec2(sign(d.x),0.):abs(d.y)>2.4*abs(d.x)?vec2(0.,sign(d.y)):sign(d); // k moves on by (3,7): b of this run is a of the next
+ vec2 e=floor(w)-g*12.-2.-floor(mix(a,b,f)*8.); float q=max(abs(e.x),abs(e.y)); return q<(h(g+74.)<.35?3.:2.)&&all(equal(e,-u*q)); }
 // far below, a giant passes: GI = middle on the screen and a seed, a bent, swimming body with a gut and rings. 0 nothing, 3 body, 4 line. No dark edge and it moves, so it is never taken for rock or danger
 float giant(vec2 q){ vec2 e=q-GI.xy; float u=e.x/(170.+h(GI.zz)*110.); if(abs(u)>1.)return 0.; float W=(26.+h(GI.zz+2.)*16.)*sqrt(1.-u*u)*(1.-.3*u),d=abs(e.y-30.*sin(u*2.8+GI.z+floor(TIME*6.)*.12)); if(d>W)return 0.; return d>W-2.||(abs(d-W*.3)<1.&&abs(u)<.8)||(mod(e.x+400.,26.)<2.&&d>W*.3&&d<W*.75)?4.:3.; }
 // crossed polars: every grain is split into flat facets, each with one of three interference colours. PH moves on in slow steps when the camera travels
@@ -62,7 +67,7 @@ void main(){ vec2 s=vec2(gl_FragCoord.x-.5,V.y-gl_FragCoord.y-.5),w=s+C; vec4 SB
  float cap=LAMP.w; bool dark=cap<9.; if(dark){ lv=min(lv,cap); if(cap<2.)open=false; if(cap<.95)f=vec4(0); }
  // water
  float L=lv,Z=0.; if(!so){ L=lv; if(OP<.5||(ID>1.5&&ID<3.5)){ if(lv<2.5)L-=ghost(s+floor(C*.5)); } if(!dark&&OP<.5&&specimen(s+floor(C*.35)+vec2(floor(TIME*2.),0.))>.5)L=min(4.,L+1.); if(!dark&&OP>.5){ Z=disc(s+floor(C*.35)+vec2(floor(TIME*2.),0.),120.,.5,8.,34.,1.6); if(Z<.5)Z=disc(s+floor(C*.6)-vec2(0.,floor(TIME*3.))+77.,210.,.4,16.,52.,1.6); if(Z<.5)Z=giant(s); } if(shaft){ vec2 z=vec2(w.x,w.y+floor(TIME*34.)),g=floor(z/vec2(7.,26.)),m=z-g*vec2(7.,26.); if(m.x<1.&&m.y<5.+h(g)*9.&&h(g+3.)<.42)L=4.; }
- vec2 qp=s+floor(C*.75)+vec2(floor(sin(TIME*.2)*6.),floor(TIME*5.)); vec2 gp=floor(qp/23.),pp=qp-gp*23.-floor(vec2(h(gp),h(gp+17.))*19.); float ph=h(gp+5.); if(!dark&&ph<.42&&pp.y==0.&&pp.x>=0.&&pp.x<(ph<.06?4.:ph<.16?2.:1.))L=min(4.,lv+1.); }
+ vec2 qp=s+floor(C*.75)+vec2(floor(sin(TIME*.2)*6.),floor(TIME*5.)); vec2 gp=floor(qp/23.),pp=qp-gp*23.-floor(vec2(h(gp),h(gp+17.))*19.); float ph=h(gp+5.); if(!dark&&ph<.42&&pp.y==0.&&pp.x>=0.&&pp.x<(ph<.06?4.:ph<.16?2.:1.))L=min(4.,lv+1.); if(SHOAL>.5&&!dark&&!shaft&&Z<2.5&&shoal(w))L=min(4.,max(L,lv)+1.); }
  L=max(L,0.); c=WAT[int(L)]; if(Z>.5&&L<3.5){ vec3 up=WAT[int(min(L+1.,4.))]; c=Z>3.5?mix(c,WAT[4],.8):Z>2.5?mix(up,WAT[4],.22):Z>1.5?mix(up,WAT[int(min(L+2.,4.))],.5):mix(c,up,.75); } if(OP>.5&&!dark&&L<3.5){ vec2 q=s+floor(C*.5)+400.; float u=vn(q*.021)*.75+vn(q*.085)*.3; if(u>.72){ vec3 am=vec3(.5,.31,.12); c=mix(c,am,(u<.735?.55:vn(q*.3)>.62?.18:.34)*(ID>1.5&&ID<2.5&&L<2.5?.4:1.)); } } if(ID>3.5&&OP>1.5&&!shaft&&ghost(s+floor(C*.5))>.5)c=lv>2.5?vec3(.1,.24,.13):vec3(.04,.115,.06); if(shaft)c=mix(c,BONE,L>3.5?.62:.2); if(cap<.5)c*=cap<.2?.2:.55;
  float su=f.g+(vn(w*.07+vec2(0,TIME*.9))-.5)*.28; if(su>.22)c=mix(c,vec3(.42,.43,.12),su>.5?.5:.28);
  vec2 g4=vec2(w.x,w.y+tick),gc=floor(g4/4.),gm=mod(g4,4.); if(gm.x<1.&&gm.y<1.){ float hh=h(gc); if(hh<f.g*.6)c=vec3(.64,.65,.23); else if(hh>1.-f.r*.42)c=vec3(.5,.7,.68); }

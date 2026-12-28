@@ -50,4 +50,7 @@ Filmed with the round 5 build, 80 s. Old films and scripts: `attic/trailer-v2`. 
 ## Round 6
 
 Five optics, 28 new species (56 in all), food web, habitats, hiding in debris (`s.hid`), notebook, REDUCED under 12 percent flicker. Final win rates (100 runs each): smart 44, random 23, no producers 19 percent; the last one is over its goal of 15. Hiding: 56 percent fewer hits for 4 cells, 57 for 12, 34 for 22 (108 staged pairs each).
-The performance branch compares with commit 5207d1a and needs a new baseline: the rules changed after it.
+Flicker in REDUCED: about 7 to 10 percent on average, but the worst moment reaches 13 to 15 percent in some worlds of soil and leaf (6 seeds; the goal is 12).
+
+## Merge of feat/perf (2026-12-28)
+In: less garbage, faster organisms, smooth pictures at 120 Hz, a shoal in the background, and life more than 380 px above or below the player at half speed. Checked on the merged build: replay, whole ticks same at 60 and 120 Hz, species counts, hiding (56 and 57 percent fewer hits), flicker same as before on average. `tools/perf/ref.json` was recorded again after this merge.

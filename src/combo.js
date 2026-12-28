@@ -4,9 +4,9 @@
 // REACT   a second, different ink on one body reacts: a blast in both inks. A blast that reaches a field of another ink detonates that field, and so on.
 // Everything that sets off something else goes through one queue (boom) with a depth and a budget per tick, so a chain always ends.
 import { SY, SYN, MT, THREAT, STILL, BOSSY, FROM_INK as FROM, INKS, TIER_AT, COMBO } from './data.js';
-import { breakFloc } from './matter.js';
+import { breakFloc } from './matter.js'; import { hypot } from './px.js';
 import { TW, TH, W, SOFT, DET, FILM, MAT, solid } from './gen.js';
-const { max, min, hypot, sin, cos, floor, sqrt, atan2, abs, PI } = Math, TAU = PI * 2;
+const { max, min, sin, cos, floor, sqrt, atan2, abs, PI } = Math, TAU = PI * 2;
 export const TOX = 1, LIT = 2, OX = 3, SUL = 4, SUG = 5, GRO = 6;
 // Every number of the effects. Arrays run over tier 0..3.
 export const CB = {

@@ -1,6 +1,7 @@
 // CREATURES: the painters of round 6, ids 36-63, in the order of docs/SPECIES6.md. art-fauna.js owns the pen and draws them; this file imports nothing.
 // Bodies of glass: paint the body in ink n, call p.glass() (pale line, clear water inside), then two or three flat organs. o.gut?.(u, v, a, b) shows the last meal. Threats stay solid vermilion with dark organs (q, x).
-const { PI, sin, cos, abs, min, max, round, floor, hypot, sqrt, atan2 } = Math, TAU = PI * 2, mix = (a, b, q) => a + (b - a) * q, h1 = n => { const v = sin(n * 127.1) * 43758.5453; return v - floor(v); };
+import { hypot } from './px.js';
+const { PI, sin, cos, abs, min, max, round, floor, sqrt, atan2 } = Math, TAU = PI * 2, mix = (a, b, q) => a + (b - a) * q, h1 = n => { const v = sin(n * 127.1) * 43758.5453; return v - floor(v); };
 const TB = [0, 1, 2].map(() => new Float32Array(160)), tab = (k, f) => { const T = TB[k]; for (let q = 0; q < 160; q++) T[q] = f(q / 2 - 40); return u => T[u * 2 + 80.5 | 0]; }; // a half width along the body, worked out once per frame and not per pixel
 const beat = (t, n) => { const q = (t + n * 23) % 100; return q < 76 ? 1.2 + q / 50 : 0; }; // a vacuole fills slowly and empties at once
 

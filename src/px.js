@@ -1,4 +1,6 @@
 import { C } from './pal.js';
+// Math.hypot for two numbers, bit for bit what V8 returns (tools/perf/hypot.mjs), but small enough to be inlined: the built-in makes garbage on every call.
+export function hypot(a, b) { if (a < 0) a = -a; if (b < 0) b = -b; const m = a > b ? a : b; if (!(m > 0 && m < Infinity)) return Math.hypot(a, b); a /= m; b /= m; return Math.sqrt(a * a + b * b) * m; }
 export function rng(seed) { let a = seed >>> 0; const f = () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   f.r = (a, b) => a + f() * (b - a); f.i = (a, b) => a + Math.floor(f() * (b - a + 1)); f.pick = l => l[Math.floor(f() * l.length)]; return f; }
 export const BAYER = [0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5].map(v => (v + .5) / 16);

@@ -13,8 +13,8 @@
 // Nothing is saved: everything here follows from the world and the body on entering a layer.
 import { TW, TH, T, W, RUBBLE, THROAT, sealed } from './gen.js';
 import { PREY, BOSSY } from './data.js';
-import { stepLight } from './matter.js';
-const { min, max, abs, hypot, floor } = Math, FW = TW >> 1, FN = FW * (TH >> 1);
+import { stepLight } from './matter.js'; import { hypot } from './px.js';
+const { min, max, abs, floor } = Math, FW = TW >> 1, FN = FW * (TH >> 1);
 export const KIND = { vent: 'crust', mat: 'skin', sediment: 'lining', soil: 'roots', leaf: 'stoma' };
 export const SEALT = { press: 24, strain: 34, open: 70, burst: 24, drop: 5, near: 700, hit: 9, exit: 44 }; // ticks: between two refusals, pressing until it breaks, breaking, bursting, between two falling pieces; px; damage; px from the top at which you are through
 export function initSeal(s) {
