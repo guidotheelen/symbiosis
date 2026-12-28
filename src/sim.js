@@ -9,6 +9,7 @@ export { TW, TH, WW, WH };
 export const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, MAXM = 7000, HC = 16, HW = WW / HC, HH = Math.ceil(WH / HC), MAXCELLS = 28;
 const { max, min, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = PI * 2;
 const SEAL = GEN.SEAL ?? 11, BIND = GEN.BIND ?? 12, plug = t => t === SEAL || t === BIND; // the plug in the way up: solid, and only seal.js may change it (it sets sim.unseal)
+const FAR = 380; // px above or below your nucleus. A landscape window is at most 375 px high, also where the camera stops at the edge of the world. Never sideways: a window can be as wide as the world
 const NOPE = 30000, AROUND = [0, 1, -1, FW, -FW];
 // Balance numbers in one place. Rates are per tick (60 per second).
 export const BAL = {
@@ -222,8 +223,10 @@ export class Sim {
     const s = this.s, r = this.r, k = this.tick, B = this.block, F = this.flow, cells = s.cells, spdL = 1 + this.run.level * .05, rich = this.run.mods.includes('rich') ? 140 : 0;
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9; for (const c of cells) { bx0 = min(bx0, c.x); bx1 = max(bx1, c.x); by0 = min(by0, c.y); by1 = max(by1, c.y); } bx0 -= 30; bx1 += 30; by0 -= 30; by1 += 30;
     const far = i => { const X = Px[i], Y = Py[i]; return X < bx0 || X > bx1 || Y < by0 || Y > by1; }; // from your whole body: nearly all of them
+    // The far world is sleepy: beyond every window an organism lives every second tick, so at half speed. Bosses, the infected and the poisoned never sleep.
+    const py = s.y, asleep = (i, t) => (Py[i] < py - FAR || Py[i] > py + FAR) && !BOSSY[t] && !Inf[i] && !(Poi[i] > 0);
     for (let i = 0; i < this.n; i++) {
-      if (!On[i]) continue; const t = Ty[i], D = MT[t]; if (Fl[i]) Fl[i]--;
+      if (!On[i]) continue; const t = Ty[i], D = MT[t]; if ((k + i) & 1 && asleep(i, t)) continue; if (Fl[i]) Fl[i]--;
       if (BOSSY[t]) { if (!far(i)) this.touch(i, D.dmg, 34); continue; }
       if (Tm[i] > 0) Tm[i]--; let x = Px[i], y = Py[i], vx = Vx[i], vy = Vy[i]; const c = this.fi(x, y);
       if (Inf[i] && --Inf[i] <= 1) { Inf[i] = 1; this.kill(i); continue; }
