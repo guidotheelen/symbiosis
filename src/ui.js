@@ -363,7 +363,7 @@ export class UI {
 
   // ---- menus -----------------------------------------------------------------
   menu(items, sel, x, y, align = 0, lh = 14, K = INK) { items.forEach((it, i) => { const s = i === sel, w = this.width(it); this.text(it, x, y + i * lh, s ? K.H : K.g, 1, align); const l = x - w * align; if (s) this.rect(l - 8, y + 3 + i * lh, 5, 1, K.H); this.hit(l - 10, y - 3 + i * lh, w + 20, lh, i); }); }
-  logo(y, k = 1) { const R = this.R, x = round((R.w - LOGO.w) / 2), f = floor(this.t / 16) % LOGO.frames; for (let c = 0; c < LOGO.cols * k; c++) R.draw('ui', 'logo', f * LOGO.cols + c, x + c * LOGO.col, y); LOGO.guests.forEach((g, i) => { if (g.x < LOGO.cols * k * LOGO.col - 8) R.draw('ui', 'sym_' + g.k, 0, x + g.x + (floor(this.t / 40 + i) % 4 === 0 ? 1 : 0), y + g.y); }); }
+  logo(y, k = 1) { const R = this.R, x = round((R.w - LOGO.w) / 2), f = save.set.flash ? 0 : floor(this.t / 16) % LOGO.frames; for (let c = 0; c < LOGO.cols * k; c++) R.draw('ui', 'logo', f * LOGO.cols + c, x + c * LOGO.col, y); LOGO.guests.forEach((g, i) => { if (g.x < LOGO.cols * k * LOGO.col - 8) R.draw('ui', 'sym_' + g.k, 0, x + g.x + (floor(this.t / 40 + i) % 4 === 0 ? 1 : 0), y + g.y); }); }
   title(items, sel, it, run) {
     const R = this.R, cx = round(R.w / 2), cy = round(R.h / 2), full = round(R.h * .455), r = full * clamp((it - 20) / 90, 0, 1); this.hole(cx, cy, r); if (it > 110) this.graticule(cx, cy, full); if (it < 130) return;
     this.logo(cy - round(full * .6), clamp((it - 130) / 60, 0, 1)); if (it < 200) return;
