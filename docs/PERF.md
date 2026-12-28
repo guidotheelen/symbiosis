@@ -1,0 +1,45 @@
+# Performance work: brief
+
+Branch feat/perf, in its own worktree. The owner asked for ALL items below ("do all on a separate worktree").
+Goal: an even frame first, then 120 Hz, then far bigger swarms. The look and the rules stay the same, except for item 4d.
+
+## Ground rules
+- Work only in this worktree. The main checkout is in use by another session (the game studio); never edit it.
+- The remote is a PUBLIC repo. Commit here in small steps, one item per commit. Do not push, merge or tag until the owner says so in this session. No personal data or home paths in files.
+- docs/STUDIO.md: its file ownership is for parallel teams and its "no git" rule predates this repo, so commits on this branch are fine. "No installs, no dependencies" still holds: ask before installing anything.
+- The sim must replay exactly from a seed (Math.random is never used in it). Before the first change, record a reference from the baseline commit: a checksum of the full state (positions, velocities, hp, type, tiles, chemistry fields, cells) every 100 ticks, for several seeds, all five layers, with the bot and with 6,000 organisms. Every item except 4d must match it bit for bit. `bot.mjs replay` only compares a build with itself, so it does not prove this.
+- Look at real screenshots (`tools/shot.mjs`) for every visual item.
+- Measure before and after on the same machine state. Keep what helps; report what did not and drop it. Never run timing tests in parallel. Other checks may run in parallel, using at most half the cores.
+
+## Baseline (M3 Pro, busy machine with load average about 14, Node 23 and headless Chrome, NOT WebKit)
+| What | Result |
+|---|---|
+| Sim step, layer 4 of 5, 24 partners, about 6,000 organisms | median 2.3 to 2.5 ms, p99 6 to 15 ms |
+| Draw including GPU wait, 4,000 organisms, 480x300 and 504x315 internal | 2.4 to 4.5 ms median, p95 3.6 to 6.5 ms |
+| of which CPU | 0.5 to 1.5 ms |
+| of which terrain shader | 0.7 to 1.5 ms |
+| stepChem / stepLight / bfs / gradient / hash, per call | 0.35 / 0.08 / 0.12 / 0.03 / 0.06 ms |
+| Garbage | roughly 3 MB per tick, including some from the test script itself |
+| Profile of `bot.mjs stress` | organisms 40%, near 9%, stepMatter 7%, GC 4% |
+
+- Same spike test later, with the machine quieter: median 1.58 ms, p99 2.94 ms, max 10.32 ms. Most of the p99 above was other programs. Record the load with every number.
+- The slowest ticks differ between runs of the same seed, so they are not proven to come from the game. The periodic jobs are not the cause: they add under 1.2 ms.
+- Budget in docs/STUDIO.md: sim under 4 ms at 6,000 organisms, draw under 3 ms.
+- Tools: `node tools/perf/spike.mjs`; `node tools/shot.mjs out.png "const LV=3; $(cat tools/perf/draw.js)" 1440 900` (pass width and height as two arguments, zsh does not split a variable).
+
+## Order and items
+1. **Recorder (5a).** Frame-time histogram (sim, draw, whole frame, missed frames) in `__game.stat`, also printed by the Mac app's `--smoke` run. This gives the first WebKit numbers. Without it no claim about the shipped app is possible.
+2. **Less garbage (3a).** Start with the closures given to `near()`, spreads like `...INK.k` in view.js, and `Object.create` per frame in `organisms()` of view.js.
+3. **Faster organisms() (3b).** Group by type, neighbours next to each other in memory. The order of organisms decides the order of random draws, so reordering breaks replays: keep the processing order or only reorder read-only data.
+4. **Fewer rectangles (3d).** `line()`, `circle()`, `disc()` in view.js: one instance per shape, same pixels.
+5. **preserveDrawingBuffer (3e).** src/gl.js. Check trailer/camera.mjs (readPixels right after a frame), tools/shot.mjs, hud.mjs and the Mac snapshot. Frames without a draw must keep the old picture.
+6. **Bake the terrain (3c).** Cache the still parts, redraw what changed. Noise, lamp and water move, so split still from moving first.
+7. **120 Hz (5b).** `advance()` in main.js draws only when a 60 Hz tick ran. Draw in-between positions from the previous and current tick. Camera, particles and `view.t` advance per drawn frame today and must become time-based. Teleports, spawns and reused organism slots must not smear. Find out whether WKWebView caps requestAnimationFrame at 60 and whether a public API lifts it.
+8. **Self-tuning effects (4e).** On long frames trim particles and small lights first, never organisms. Must not touch the sim.
+9. **GPU swarm (4c).** Cosmetic microbes only. docs/ART.md applies: they must never read as food or threat.
+10. **WebAssembly core (4b, 5c).** Diffusion is the easy start, but it is only about 0.09 ms per tick; the gain is in organisms() and near(). JS computes in f64 and stores f32, so f32 SIMD gives other bits: use f64x2 or scalar f64. Trig must stay bit-identical to JS, so call back or avoid it. No Rust here. Apple clang lists a wasm32 target but `wasm-ld` is missing. Giant swarms also need MAXM (7000, src/sim.js) and the 24000-entry view buffers raised.
+11. **Sim on its own thread (4a).** main.js, ui.js, view.js, ui-flow.js and view-fx.js read live sim objects directly, and input writes to `sim.in`. Needs a snapshot format first. Look up whether SharedArrayBuffer works under the `symbiosis://` scheme (cross-origin isolation); do not assume it. Measure the added input delay.
+12. **Sleepy far world (4d).** Last, in its own commit, because it changes the rules. Record new references, then run `npm test`, `node tools/bot.mjs 100 all`, `node tools/bot.mjs 100 all nomaker 300000` (must win under 15%) and compare win rates with the baseline.
+
+## Done means
+Each item is either in, with before and after numbers and its check, or dropped with the measurement that says why. Put the results in a table at the end of this file. Do not use Rattle: it only targets x86-64 Linux.

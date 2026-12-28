@@ -1,0 +1,5 @@
+g.go(LV,['cnido','spiro','vibrio','bdello','aerobe','cyano'],7); g.G.sim.god=true; g.run(900); const s=g.G.sim,R=g.R,gl=R.g; g.G.hold=true; while(s.alive<4000){const p=s.r.pick(s.w.open); if(s.spawn(1+(s.r()*2|0),p.x*4,p.y*4)<0)break;} s.hash?.();
+const px=new Uint8Array(4), fin=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)}, med=a=>a.sort((x,y)=>x-y)[a.length>>1], p95=a=>a[Math.floor(a.length*.95)];
+const run=()=>{const c=[],f=[];for(let i=0;i<120;i++){fin();const a=performance.now();g.draw();const b=performance.now();fin();const d=performance.now();c.push(b-a);f.push(d-a)}return {cpu:+med(c).toFixed(2),total:+med(f).toFixed(2),p95:+p95(f).toFixed(2)}};
+const e=gl.getExtension('WEBGL_debug_renderer_info'); const full=run(); const of=R.full.bind(R); R.full=function(P,...a){if(P===R.P.ter)return;return of(P,...a)}; const noTerrain=run(); R.full=of;
+console.log(JSON.stringify({lv:LV,gpu:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),internal:R.w+'x'+R.h,S:R.S,full,noTerrain}));

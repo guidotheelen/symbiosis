@@ -1,0 +1,9 @@
+import { Sim } from '../../src/sim.js'; import { stepChem, stepLight } from '../../src/matter.js';
+const s=new Sim(3); s.run.level=3; for(const k of ['cnido','spiro','vibrio','kappa','bdello','aerobe','cyano','hypha'])for(let i=0;i<3;i++)s.addCell(k); s.startLevel(); s.god=true;
+const T={}; let cur; for(const m of ['bfs','gradient','hash','organisms','player','water','spawner','metabolism','hosting','near']){ if(m==='near'||!s[m])continue; const f=s[m]; s[m]=function(...a){const t=performance.now();const r=f.apply(this,a);cur[m]=(cur[m]||0)+performance.now()-t;return r;}; }
+const rows=[]; for(let k=0;k<3000;k++){ let g=0; while(s.alive<6000&&g++<500){const p=s.r.pick(s.w.open); if(s.spawn(s.r.pick([1,1,1,2,3]),p.x*4,p.y*4)<0)break;} cur={}; const t=performance.now(); s.step(); const d=performance.now()-t; s.pending=0; s.events.length=0; if(k>300) rows.push({d,k:s.tick,cur}); }
+const med=a=>a.length?a.sort((x,y)=>x-y)[a.length>>1]:0, q=(a,p)=>a.sort((x,y)=>x-y)[Math.floor(a.length*p)];
+console.log('step median',med(rows.map(r=>r.d)).toFixed(2),'p99',q(rows.map(r=>r.d),.99).toFixed(2),'max',Math.max(...rows.map(r=>r.d)).toFixed(2));
+for(const m of [4,14,30,45]) console.log('ticks %'+m+'==0 median',med(rows.filter(r=>r.k%m===0).map(r=>r.d)).toFixed(2),'others',med(rows.filter(r=>r.k%m).map(r=>r.d)).toFixed(2));
+rows.sort((a,b)=>b.d-a.d); for(const r of rows.slice(0,8)) console.log(r.d.toFixed(2),'tick',r.k,[4,14,30,45].filter(m=>r.k%m===0).map(m=>'%'+m).join(' ')||'-',Object.entries(r.cur).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([a,b])=>a+' '+b.toFixed(2)).join(', '));
+const N=200; for(const [n,f] of [['stepChem',()=>stepChem(s)],['stepLight',()=>stepLight(s)],['bfs',()=>s.bfs()],['gradient',()=>s.gradient()],['hash',()=>s.hash()]]){cur={};const t=performance.now();for(let i=0;i<N;i++)f();console.log(n,((performance.now()-t)/N).toFixed(3)+'ms');}
