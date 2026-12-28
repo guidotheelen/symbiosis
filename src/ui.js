@@ -81,6 +81,7 @@ export class UI {
     if (this.t % 20 === 0) { let n = 0; for (let i = 0; i < s.n; i++) if (s.on[i] && s.ty[i] !== M.rod && s.ty[i] !== M.cyst && hypot(s.x[i] - s.s.x, s.y[i] - s.s.y) < 130) n++; this.crowd = n > (this.crowd ? 2 : 5); }
     if (this.t % 30 === 0) this.observe(s);
     if (this.dcd > 0 && s.s.dcd <= 0) this.rdy = 14; else if (this.rdy > 0) this.rdy--; this.dcd = s.s.dcd; if (this.no > 0) this.no--; if (this.noE > 0) this.noE--; // the dash: ready again, or refused
+    if (s.hid && !this.told.hid && !s.boss && !this.msg && !save.acts.includes('hid')) { this.told.hid = 1; this.say('HIDDEN', 'The debris hides you. Hunters lose your trail.', 260).act = 'hid'; } // once: it counts as read after a second on screen
     this.sealTick(s); this.greet(s); this.guide(s);
   }
   observe(s) {
@@ -161,14 +162,14 @@ export class UI {
     else if (w === 'ripe' && this.msg?.id === 'sealno') this.msg = null;
     else if (w === 'open' && !s.forced) this.say('THE WAY IS OPEN', 'Swim up through it.', 180).id = 'open';
   }
-  // Beside each plug you can see: what it still needs. One line, on the side with room, never across the way.
+  // Beside each plug you can see: what it still needs. One line, on the side with room, never across the way. Never across the boss either.
   seals(s) {
-    const R = this.R, p = s.s; (s.seal?.at || []).forEach((q, i) => {
+    const R = this.R, p = s.s, T = s.boss, foe = !T ? [] : T.k === 'titan' ? [{ x: T.x - 29 - R.cx, y: T.y - 59 - R.cy, w: 58, h: 72 }] : T.segs.map(m => ({ x: s.x[m] - s.sz[m] - R.cx, y: s.y[m] - s.sz[m] - R.cy, w: s.sz[m] * 2, h: s.sz[m] * 2 })); (s.seal?.at || []).forEach((q, i) => {
       const st = this.plugAt(s, i), y = q.bot - R.cy, d = hypot(q.x - p.x, q.bot - p.y); if (y < 8 || d > 250 || st === 'breaking' || st === 'open' || (st === 'shut' && !this.left(s))) return; if (st === 'ripe' && this.msg?.id === 'ripe' && this.msg.n > 60) this.msg = null; // the line beside it says the same
       const no = this.t - this.sealT < 100, t = st === 'ripe' ? 'Push up to break it' : st === 'held' ? s.st.boss === 'worm' ? 'The nematode holds it shut' : 'Shut until the giant phage dies' : no ? `Too small. ${this.more(s)}` : this.more(s);
       const w = this.width(t) + 8, x = q.x - R.cx, X = [x + q.hw + 10, x - q.hw - 10 - w], Y = [y - 8, y - 26, y + 10, y + 28, y + 46].map(v => clamp(v, 6, R.h - 80));
       const low = max(...p.cells.map(c => c.y + c.r)) - R.cy + 8, at = [...Y.flatMap(yy => (p.x > q.x ? [X[1], X[0]] : X).map(xx => [xx, yy])), ...[0, 16, 32].map(k => [clamp(x - w / 2, 4, R.w - w - 22), low + k])]; // no room beside it: under your body
-      for (const [xx, yy] of at) { const b = { x: round(xx), y: round(yy), w, h: 12 }; if (b.x < 4 || b.x + w > R.w - 22 || b.y + 12 > R.h - 4 || this.put.some(z => over(z, b)) || p.cells.some(c => over(b, { x: c.x - c.r - R.cx - 2, y: c.y - c.r - R.cy - 2, w: c.r * 2 + 4, h: c.r * 2 + 4 }))) continue; this.put.push(b); this.tag(t, b.x, b.y, no || (st === 'ripe' && (this.t >> 4) & 1) ? INK.H : INK.h); return; }
+      for (const [xx, yy] of at) { const b = { x: round(xx), y: round(yy), w, h: 12 }; if (b.x < 4 || b.x + w > R.w - 22 || b.y + 12 > R.h - 4 || this.put.some(z => over(z, b)) || foe.some(z => over(z, b)) || p.cells.some(c => over(b, { x: c.x - c.r - R.cx - 2, y: c.y - c.r - R.cy - 2, w: c.r * 2 + 4, h: c.r * 2 + 4 }))) continue; this.put.push(b); this.tag(t, b.x, b.y, no || (st === 'ripe' && (this.t >> 4) & 1) ? INK.H : INK.h); return; }
     });
   }
 

@@ -39,10 +39,15 @@ Plain ES modules + WebGL2, no dependencies. src/sim.js has no browser code (bot-
 - QA round 5: no blockers, nothing serious open (docs/QA.md).
 - Known: flicker in an extreme leaf crowd was 32% of the screen at its worst moment (goal 20%); a tip can touch the body for a few frames when a seal breaks (tools/hud.mjs seal exits 1); the third level wakes in 38 of 100 smart runs, so it is not rare.
 - Not tested by people: fun, difficulty, sound by ear, a real gamepad. Frame rate of the Mac app on a visible screen is unmeasured.
-- The trailer (trailer/) still shows the second build.
+- The trailer (trailer/) shows the round 5 build.
 
 ## Rules
 - No commits/pushes unless the user asks. Emails are Gmail DRAFTS only (sending is blocked by settings).
 
 ## Trailer 3 (2026-12-28)
 Filmed with the round 5 build, 80 s. Old films and scripts: `attic/trailer-v2`. Bodies in the shots are staged (`trailer/bodies.js`), play is by the bot; `trailer/scout.js` finds moments.
+
+## Round 6
+
+Five optics, 28 new species (56 in all), food web, habitats, hiding in debris (`s.hid`), notebook, REDUCED under 12 percent flicker. Final win rates (100 runs each): smart 44, random 23, no producers 19 percent; the last one is over its goal of 15. Hiding: 56 percent fewer hits for 4 cells, 57 for 12, 34 for 22 (108 staged pairs each).
+The performance branch compares with commit 5207d1a and needs a new baseline: the rules changed after it.

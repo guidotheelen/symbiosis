@@ -1,10 +1,171 @@
-# QA: play test, 2026-12-26
+# QA: play tests
 
 Newest round first. Older rounds are unchanged, apart from their evidence paths.
 
+# Round 6, final retest
+
+2026-12-28, copy c5 (18:19). Changed since c4: hiding in debris, hunters that follow prey by smell in vent and sediment, the Aeolosoma rule. Pictures are not in the repository.
+
+**Verdict:** no blocker. R6-4 and R6-8 are fixed. Two small new points, both about how hiding reads.
+
+## R6-4, hiding in debris: fixed
+
+- Hits while resting in a clump, 4 hunters, 10 s, 12 staged pairs: 31 with the clump, 66 without. Per stratum: mat 11 and 24, sediment 0 and 15, soil 20 and 27, so the soil gains least.
+- The best clump of each map covers a body of 3 to 18 cells in 69 of 75 staged cases for at least 95 percent of the time, without enemies. The weak spot is one vent map with 10 cells or more.
+- Under attack by 8 ciliates for 20 s you stay hidden 46 to 73 percent of the time, depending on your partners. Six kinds of partner at once wear the clump down most, 189 of 992 tiles left. There was no separate test of one blast that reveals you.
+- A dash reveals you at once, three of three.
+- The caption waits for the text of the stratum and comes once per run. In a natural run it appeared at 1100 ticks in the vent.
+
+| # | Severity | What | Owner | State |
+|---|---|---|---|---|
+| R6-9 | minor | "HIDDEN, hunters lose your trail" stays on the screen for up to 4 s after a dash or after you leave, when it is no longer true | ux | Open |
+| R6-10 | minor | After that one caption nothing on the screen says whether you are hidden, only a soft sound on entering. Part of the body has to stick out before you lose it, and you cannot see when | ux, art | Open, taste |
+
+## R6-8, Aeolosoma: fixed
+
+- Correction: my first test linked the worm wrongly, so "four of five links within 6 ticks" was too strong. With a worm linked as the game does it, c4 lost two to four links per crossing (three runs), c5 one on contact and one more only after 30 ticks (the same three runs).
+- With a dash, three to four of five links die, on both copies. That is the rule: a dash kills what it touches.
+
+## Vampirococcus
+
+- On a purple bacterium in the vent it reads: it grabs, the bacterium hangs still at its mouth while the red body swells and shrinks, and after 150 ticks the bacterium bursts and its colour shows in the gut. FULL and REDUCED, staged.
+- It still attaches to you as before. In both staged tries my own harpoon killed it within 16 ticks, so the slow drain on you and shaking it off with a dash were not seen again.
+
+## Runs
+
+| Start | Input, setting | Seed | Result |
+|---|---|---|---|
+| Title | controller, REDUCED | 582349 | won in 15 min 11 s, 20 cells at most, 61 kinds on the screen |
+| Title | keyboard, FULL | 605636 | killed by the nematode in the sediment after 11 min 30 s |
+| Title | controller, FULL | 710548 | killed by Clostridium in the sediment after 9 min 51 s |
+| Title | keyboard, FULL | 713503 | killed by Didinium gargantua in the mat after 7 min 44 s |
+| Soil, 17 cells given | keyboard, FULL | 21 | reached the leaf, killed there after 5 min 17 s |
+| Soil, 17 cells given | controller, FULL | 34 | killed by Clostridium in the soil after 1.1 min |
+| Soil, 17 cells given | controller, FULL | 58 | killed by Clostridium in the soil after 36 s |
+
+- On c1 and c2 the bot won three of four natural runs, here one of four. Too few to call it harder, but a reason to look at the win rates of the final build.
+- Continue in the middle of a run: twice, in the mat and in the sediment, both FULL. Same seed and tiers, no errors. It starts the layer again, as the title says, so what you gained in that layer is gone.
+- In the stills, body, threats and ground were readable in all five strata in REDUCED and in the first four in FULL.
+- No console error, no exception and no failed sound in any run.
+
+## Not tested in the retest
+
+- A natural FULL run from vent to ending on c5: all three died on the way. The only win was in REDUCED. FULL in the soil comes from runs that I started there, FULL in the leaf is one still, and the giant phage in FULL was not seen on c5.
+- Win rates. My four natural runs are too few to say anything.
+- Sound by ear, a real controller, a slow machine, the desktop app, a human player.
+
+# Round 6: 28 new species, optics per stratum
+
+2026-12-28, 15:56 to 16:45. Frozen copies of the live tree: c1 (15:56), c2 (16:13, after the art fixes), c3 (16:31, after the label fix), c4 (16:43, new logo only). Most staged work ran on c1. Natural runs were on c1 and c2, none on c3 or c4. Pictures are not in the repository.
+
+**Verdict:** no blocker found. Eight findings, six of them fixed by the end of the round. R6-6 and R6-7, both minor, stay open.
+
+"Natural" means from the title, with real key presses or a simulated standard controller, steered by the bot. "Staged" means that I placed the body and the animals, mostly with damage off and energy refilled.
+
+## Findings
+
+| # | Severity | What | Owner | State |
+|---|---|---|---|---|
+| R6-1 | should fix | The effects `dart`, `glass`, `squirt` and `land` were sent by the simulation but never drawn: no needles from Paramecium, no scales from Synura, no jet from the tube worm, no landing mark. Touch a Paramecium, dash into a Synura | art | Fixed on c2, all four seen from their real trigger, FULL and REDUCED, springtail landing included. In REDUCED the jet is only a few dots |
+| R6-2 | should fix | Sediment outside the line of sight: water and stone were equally dark, median brightness 21 and 26 of 255 | art | Fixed on c2: 44 and 26 |
+| R6-3 | should fix | Bursaria in FLASHES REDUCED had no visible mouth, and the mouth is its only warning | art | Fixed on c2 |
+| R6-4 | should fix | A debris clump does not hide you. Resting inside one, 4 hunters at 85 to 110 px, 10 s: 65 hits, and 71 with the clump taken away (12 staged pairs, small sample). In the code the hunters follow the route map, which ignores clumps, and `inFloc()` is never called. The contract only promises that small life hides in clumps | Director decides, then ecology or systems | Fixed on c5, see the final retest |
+| R6-5 | minor | The label "Shut until the giant phage dies" can lie across the phage. Seen once, natural, seed 260500 | ux | Fixed on c3: 201 staged frames with the phage passing the plug, label always shown, never on the phage. Not replayed with the seed |
+| R6-6 | minor | Some sounds are skipped because they are not drawn yet: 10 of 13,757 requests in 30 s per stratum. The first stroke of the light layer in every stratum (audio: it asks again on the next beat), four in the first 2.4 s of the vent, the first `f_swallow` in the sediment. Audio draws `f_swallow` ahead for the mat only, but by the code Actinosphaerium, Blepharisma, Bursaria and Collotheca use it in the sediment, soil and leaf too | audio | Open, no action needed for release |
+| R6-7 | minor | Paramecium swimming forward: the groove rolls, but the path is a shallow wave, 4 px sideways over 81 px in 107 undisturbed ticks (c3). It reads as rolling, hardly as a spiral | ecology | Open, taste |
+| R6-8 | minor | Aeolosoma: touch only the tail and it works as described, one link lost and four swim off. Swim across it from the side without a dash and four of the five links die within 6 ticks, because every link you touch drops the last one. Staged, c3 | ecology | Fixed on c5. The numbers here were too strong, see the final retest |
+
+## 1. Whole run
+
+- Natural, controller, c1, seed 260500: won in 17 min 25 s of play, 62 kinds on the screen. Round 5 had 34 in its winning run.
+- Natural, keyboard, c1, seed 758820: killed by the nematode in the sediment after 8 min 46 s.
+- Natural, controller, c2, seed 73146: won in 12.5 min of play with 25 cells at most.
+- Natural, keyboard, c2, seed 489282: won in 17 min 37 s of play, 62 kinds on the screen.
+- In the stills I looked at, two or more per stratum, you, the red threats and passable ground could be told apart everywhere except R6-2. The loose brown clumps read as loose in all five strata: ragged, with gaps, and brighter than the dull patches in the depth.
+- The prompt "HOLD E, swim away" can lie across the legs of the phage. It is placed next to your body, and the phage hangs right above it. Seen in one still, taste.
+- The bot steers from the game state, not from the picture. The judgement on readability is mine, from stills and film strips.
+
+## 2. The 28 species
+
+All 28 were filmed, each in at least one special state. Staged, on c1 unless the table says otherwise. Usually I placed the animals, sometimes with a starting value set, and the state then came from the rules of the game.
+
+| Species | Seen | Does the picture tell it? |
+|---|---|---|
+| Allochromatium | crowd turning at the edge of the sulfide | yes, as a crowd that stays in the cloud |
+| Magnetospirillum | crowd swimming one way | yes when lit, hard to see in the dark |
+| Kentrophoros | harvest beside you | yes |
+| Peranema | whip pointing at its meal | yes |
+| Stentor | shut to a ball, swimming free, cut and regrown | yes, though the ball partly hides behind you |
+| Paramecium | forward, backing up, darts | darts yes (c2), spiral hardly, R6-7 |
+| Didinium | snout in prey, full, cyst | yes |
+| Dileptus | trunk drawn back, lash | yes |
+| Blepharisma | giant | yes. Fleeing from light not seen, my test light killed it |
+| Bacillaria | raft to line | yes |
+| Synura | burst into cells, new colonies | yes, scales on c2 |
+| Nostoc | crust, waking, feeding | yes. I set the crust myself for the waking |
+| Actinosphaerium | hauling you in | yes |
+| Actinobolina | tentacles out | yes |
+| Coleps | pack on the scent of a wounded animal and of you | yes |
+| Bursaria | sucking, full | yes, REDUCED on c2 |
+| Aeolosoma | tail let go, rest swims off (c3) | yes, but see R6-8 |
+| Chaetonotus | gripping, egg | weak: small, the grip looks like standing still |
+| Cyclops | jerk, egg sacs | yes |
+| Lamellibrachia | plume shut, jet | weak: thin jet, in REDUCED a few dots |
+| Difflugia | crawling, house broken by three dashes (c3) | yes |
+| Vampyrellid | drinking your cyanobacterium | yes |
+| Closterium | tipping, cut in two | yes |
+| Dugesia | eating, cut, both halves whole again | yes |
+| Tokophrya | sucking, young swimming off | yes |
+| Collotheca | folding shut, opening | yes |
+| Arrenurus | towing you | yes |
+| Plumatella | crowns, crowns gone, seeds, growing again | yes |
+
+## 3. Warnings, FULL and REDUCED
+
+- Phage needle lane: clear in FULL and REDUCED, on c1 and again on c3. Worm charge lane: clear in both on c1, on c2 looked at again in REDUCED only.
+- Dileptus, Actinobolina, Collotheca, Actinosphaerium, giant Blepharisma, Lacrymaria, Dinophysis and Milnesium: clear in both, looked at again on c2 after the rule for dark lines changed.
+- Hydra did not strike in my setup, so its warning was not judged in round 6.
+
+## 4. Switch of optics
+
+- All four transitions: bright field, new ground at 84 ticks, new light at 104 ticks, then you can swim.
+- Skipping with Enter, Space, Esc and controller A, B and Start: the first press opens the field, the second goes straight to play in the new light. Two quick presses work too. A third press of Esc or Start pauses, as in play.
+- Continue shows the same switch and ends in the right light.
+
+## 5. Notebook and captions
+
+- 64 entries, no text cut off at 480x300, 640x360, 512x320 and 400x250. Arrow keys, mouse, wheel, d-pad, stick and shoulder buttons work.
+- All nine helper events put a caption on the screen: magneto, kentro, nostoc, wmite, nocti, asgard, physar, elysia and mite. Elysia first shows its visitor line and then its helper line (c3).
+- "Swallowed ... Kill it now and both feed you" appeared for Didinium, Peranema and Bursaria, "Cut in two. Both halves grow back" for Stentor and the planarian.
+
+## 6. Hiding and luring
+
+- **Hiding:** not on these copies, R6-4. Fixed on c5.
+- **Luring:** clear for Dileptus only, 14 hits instead of 27 with prey beside it. The others are within the noise of so small a test (15 s, 4 seeds), without and with prey: Lacrymaria 32 and 23, ciliate 146 and 124, Bursaria 57 and 49, Philodina 51 and 59, Hydra 12 and 17, Dinophysis 0 and 0. The "Swallowed" caption hints at it. Whether a new player finds out alone needs a real player.
+
+## 7. Saves from round 5
+
+- One real save, made by playing the round 5 build and leaving through pause: same layer, seed, partners, tiers and time after Continue. The number of known partners and species in the save went on from 18 to 22; I did not open the notebook with it. New Run after that starts clean.
+- Five staged saves, one per stratum: all load.
+- Damaged, empty and wrong version: no Continue on the title, no error.
+
+## 8. Errors and speed
+
+- No console error and no exception in the natural runs on c1 and c2, nor in the staged work on c1 to c4.
+- Slow frames in play, above 25 ms: 27 of about 77,600 (keyboard, c1, longest 83 ms) and 35 of about 68,100 (keyboard, c2, longest 100 ms). Round 5 had none, but this time several browsers ran at once, so this is not a clean measurement. Memory went from 21 to 32 MB in 22 minutes and two runs.
+
+## Not tested
+
+- Sound by ear. Nobody has listened to anything.
+- A natural run on the newest build. c3 and c4 differ from c2 only in the plug label and the logo; c4 was opened up to the partner choice, without errors.
+- A real controller, a real display, a slow machine, and the desktop app.
+- A human player. All play is by the bot or staged.
+- Flicker: the numbers are art's own, not checked by me. Art reports FULL in the soil and leaf slightly above its goal of 20 percent, and REDUCED in the soil at 11.9 of 12.
+- Win rates and balance.
+
 # Round 5: seal, extreme effects, many animals, new sounds
 
-2026-12-27 23:51 to 2026-12-28 00:47. Frozen copies of the live tree: b1 (23:51), b2 (00:13:02), b3 (00:14:37), b4 (00:24:47), b5 (00:26:58), b6 (00:35:47), b7 (00:39:25), b8 (00:46:13). The rules were still being tuned, so there are no win rates here. Most staged checks ran on b1 to b3 and were not repeated on b8. Evidence, `R5/` below: `/private/tmp/claude-501/s/756951626970/scratchpad/qa/shots/` (temporary).
+2026-12-27 23:51 to 2026-12-28 00:47. Frozen copies of the live tree: b1 (23:51), b2 (00:13:02), b3 (00:14:37), b4 (00:24:47), b5 (00:26:58), b6 (00:35:47), b7 (00:39:25), b8 (00:46:13). The rules were still being tuned, so there are no win rates here. Most staged checks ran on b1 to b3 and were not repeated on b8. Pictures named `R5/...` are not in the repository.
 
 **Verdict:** no blocker found, and nothing serious left open. The one serious finding (your own body vanished under large animals) and the misleading boss text at the exit are fixed and looked at again.
 
@@ -93,7 +254,7 @@ How anything sounds. Play by a person, so fun, fairness and difficulty are open.
 
 # Round 4b: release candidate 2
 
-Frozen copy `rc2`, 2026-12-27. Evidence, `E5/` below: `/private/tmp/claude-501/s/756951626970/scratchpad/qa-play/snap/shots/` (temporary).
+Frozen copy `rc2`, 2026-12-27. Pictures named `E5/...` are not in the repository.
 
 **Verdict:** no blocker. R4-1 to R4-6 are fixed. One new finding should be fixed: in the worm fight the boss bar jumps about.
 
@@ -159,7 +320,7 @@ All passed.
 
 # Round 4: the full new version (rc1)
 
-Frozen copy `rc1`, 2026-12-27. Evidence, `E4/` below: `/private/tmp/claude-501/s/756951626970/scratchpad/qa-play/snap4/shots/` (temporary). Scripts: `strike.js`, `nat.js`, `padsetup.js`, `stage2.js` to `stage4.js`, `sv.js` in `qa-play/`.
+Frozen copy `rc1`, 2026-12-27. Pictures named `E4/...` are not in the repository.
 
 **Verdict:** no blocker. Six runs from the title ended in four victories and two deaths, with no error, freeze or stuck screen. Three things should be fixed, all of them text.
 
@@ -258,7 +419,7 @@ All checks passed.
 
 # Round 3: dodging after the earlier aim lock
 
-Snapshot of `src/` taken 00:31 on 2026-12-27. Evidence: `/private/tmp/claude-501/s/756951626970/scratchpad/qa-play/snap3/shots/` (temporary); script `strike.js` in the folder above it.
+Snapshot of `src/` taken 00:31 on 2026-12-27. The pictures are not in the repository; script `strike.js` in the folder above it.
 
 **Verdict:** no blocker. The change works: sideways dodging is now a real option, and the lane tells the truth for all three strikes. Swim away and hold E stopped every strike I tried.
 
@@ -318,7 +479,7 @@ People: how the timing, the 0.75 s pause after a lost cell or the stronger enemi
 # Round 2
 
 Snapshot of `src/` taken 21:59:59 on 2026-12-26 (still identical to the live source at the end of the session).
-Evidence, `E2/` below: `/private/tmp/claude-501/s/756951626970/scratchpad/qa-play/snap2/shots/` (temporary).
+Pictures named `E2/...` are not in the repository.
 Same method: own headless Chrome, real key and mouse events. *Staged* means set up with `__game.go`.
 
 **Verdict:** I would ship it. No blocker, crash or console exception. Of the seven major findings five are fixed and two mostly (3, tips covering things, and 5, protanopia). Fix R2-1 and R2-2 first if there is time: both are places where the game gives a player the wrong idea in a fight.
@@ -412,7 +573,7 @@ People, sound, gamepad, touch, the Mac app, a visible window, other window sizes
 
 Tester: independent QA player. Build: snapshot of `src/` taken 2026-12-26 at the start of the session; later edits by other teams are not covered.
 Method: own headless Chrome over CDP, real key and mouse events through title > BEGIN > partner. Screens were staged with `__game.go` only where marked *staged*.
-Evidence folder, called `E/` below: `/private/tmp/claude-501/s/756951626970/scratchpad/qa-play/snap1/shots/` (temporary, a cleanup can delete it).
+Pictures named `E/...` are not in the repository.
 
 The first 18 s of the first-time run I steered by hand from the screenshots. After that a bot drove the same run through the live game, with dash, biofilm and swap switched off, to stand in for a novice.
 Staged shots use `__game.go(level, partners, seed)` with god mode: boss frames `go(2, [...], 9 or 21)` and `go(4, [...], 9)` plus `sim.spawnBoss()`; forced exit `go(3, [...], 9)` with `sim.tide = 232`; win ending `go(4, [...], 9)` with `bossDone` set; layout and colour shots seed 7.

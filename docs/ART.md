@@ -195,10 +195,14 @@ Every stratum is seen through its own microscope. The colours are in `lens` (src
 - One bright stripe passing a dark spot is one flash. A threat is therefore a solid bright body with at most thin dark lines, never bright stripes on a dark inside.
 - An animal or hunter is drawn turning at a limited rate (`turn()` in view.js). The heading in the simulation can jump 180 degrees in a tick.
 - Trails of hunters and harpoons use the body tone; only the head is bright. On the black ground of the leaf the texture of a blast stays dark and only its rim is bright.
-- REDUCED: goal 12 percent in every stratum. Your projectiles are 1 px strokes just lighter than the water, without a black edge, only the tip is light; no hit flash; threats are one solid piece without dark lines, their black edge stays; animals animate and turn at half rate; few particles, without edges.
+- REDUCED: goal 12 percent in every stratum. Your projectiles are 1 px strokes just lighter than the water, without a black edge, only the tip is light; no hit flash; threats lose their thin dark lines, a wide dark part (a mouth) and the black edge stay; lit water in mat and soil is a step darker; animals animate and turn at half rate; few particles, without edges.
 - Goal: at most 20 percent of the screen above 3 flashes a second. This is our own measure, not a photosensitivity test.
 
 ### The giant in the depth
 
 - One giant passes under everything. It enters on the right as you arrive, is on screen within seconds, and returns at another height.
 - It is never lighter than the lightest water, has no dark edge and always moves. So it is not a threat and not ground.
+
+### What animals do to the water
+
+`dart` needles, `glass` scales, `squirt` jet, `land` ring of dashes (`acts()` in view-fx.js). Each reaches as far as its rule does. Bone and water colours, never vermilion, never drawn over your body. REDUCED: fewer pieces, no black edge.

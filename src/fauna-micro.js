@@ -21,7 +21,7 @@ export const MICRO = [
   row('coleps', 'Coleps hirtus', 'threat', 5, 4, .5, 4, 1.2, 2, { burst: 2, eats: ['aeolo', 'dilep'] }, 'A pack that comes to the wounded: your enemies, or you.', 'It wears a barrel of chalk plates under its skin.'),
   row('bursa', 'Bursaria truncatella', 'threat', 55, 17, .28, 15, 22, 18, { still: 1, eats: ['param', 'eugle', 'rod', 'synura', 'clost', 'stentor'] }, 'A slow vacuum for you and your enemies. Full, it is harmless and rich.', 'One cell, up to a millimetre long, and it can feel which way is down.'),
   row('aeolo', 'Aeolosoma hemprichi', 'prey', 8, 5, .6, 0, 2.6, 3, { eats: ['rod'] }, 'Touch it and it lets its tail go. The rest swims off and grows again.', 'It copies itself: a chain of worms, head to tail, until it breaks.'),
-  row('gastro', 'Chaetonotus sp.', 'prey', 6, 5, .5, 0, 3.4, 4, { eats: ['rod'] }, 'Frightened, it grips the ground, then shoots away. Catch it when it lets go.', 'The whole life of a gastrotrich lasts 3 to 21 days.'),
+  row('gastro', 'Chaetonotus sp.', 'prey', 6, 5, .5, 0, 2.2, 2.6, { eats: ['rod'] }, 'Frightened, it grips the ground, then shoots away. Catch it when it lets go.', 'The whole life of a gastrotrich lasts 3 to 21 days.'),
   row('copep', 'Cyclops sp.', 'neutral', 140, 13, 0, 0, 18, 14, { still: 1, eats: ['param', 'eugle', 'synura', 'coleps'] }, 'Jerks through the water and eats what is small. Knock off its egg sacs.', 'Startled, a copepod leaps hundreds of body lengths a second.'),
   row('tubew', 'Lamellibrachia satsuma', 'neutral', 90, 8, 0, 0, 7, 7, { still: 1 }, 'Touch its plume: it snaps back and the jet throws you far.', 'The adult has no mouth and no gut. Bacteria inside it make its food.'),
   row('diffl', 'Difflugia sp.', 'neutral', 20, 9, .16, 0, 6, 6, { still: 1, eats: ['rod'] }, 'Builds a house of what lies around. Break it for the stones.', 'Before it divides, it builds a second house of sand for its daughter.'),
@@ -38,6 +38,15 @@ export function micro(K) {
   // Fed on something of substance: it leaves you alone until that is digested.
   const sated = (s, i, b = 2) => s.gutT[i] > 0 && s.gut[i] > 0 && s.rows[s.gut[i] - 1].bio >= b, light = (s, f) => max(s.lt[f], s.lum[f]), has = (s, j, n) => !!s.on[j] && s.gen[j] === n;
   const ally = (s, i, once) => { if (s.fa[once]) return; s.fa[once] = 1; s.ev('ally', s.x[i], s.y[i], once); };
+  // Like sim.hunt, but by smell: the way to prey round corners, up to 26 fields (208 px) long. Of two meals it takes the one nearer to you, so that you see it.
+  const PATH = new Int32Array(FN), QUE = new Int32Array(FN), MARK = new Int32Array(FN), BAIT = new Map(); let mark = 0;
+  const scent = (s, i, R) => {
+    if (s.gutT[i] > 0 && s.meal(i) >= 2) return -1; const W = s.fa.way ||= {}; let j = s.tg[i]; if (j >= 0 && (!s.on[j] || s.gen[j] !== s.tgG[i] || !W[i])) j = s.tg[i] = -1; if ((s.tick + i) % 16) return j;
+    const x = s.x[i], y = s.y[i], o = s.fi(x, y); BAIT.clear(); j = -1; s.near(x, y, R, q => { if (q !== i && s.eats(i, q) && !BAIT.has(s.fi(s.x[q], s.y[q]))) BAIT.set(s.fi(s.x[q], s.y[q]), q); }); s.tg[i] = -1; if (!BAIT.size) return -1;
+    let best = 1e9, end = -1, a = 0, b = 1, d = 0, stop = 1; mark++; QUE[0] = o; MARK[o] = mark; PATH[o] = -1;
+    for (; a < b && d < 27; a++) { if (a === stop) { d++; stop = b; if (d * 8 > best) break; } const c = QUE[a], q = BAIT.get(c); if (q !== undefined) { const v = d * 8 + (s.hid ? 0 : min(300, hypot(s.x[q] - s.s.x, s.y[q] - s.s.y)) * .5); if (v < best) { best = v; end = c; j = q; } } for (const p of [1, -1, FW, -FW]) { const n = c + p; if (n < 0 || n >= FN || MARK[n] === mark || (s.block[n] && !BAIT.has(n)) || (p * p === 1 && (n / FW | 0) !== (c / FW | 0))) continue; MARK[n] = mark; PATH[n] = c; QUE[b++] = n; } }
+    if (j < 0) return -1; let n = 0; for (let c = end; c >= 0; c = PATH[c]) QUE[n++] = c; const far = QUE[max(0, n - 3)]; W[i] = n < 4 ? null : [far % FW * 8 + 4, (far / FW | 0) * 8 + 4]; if (!W[i]) W[i] = [s.x[j], s.y[j]]; s.tg[i] = j; s.tgG[i] = s.gen[j]; return j;
+  };
   const plain = t => !isBoss(t) && !rare(t) && t !== 5 && t !== A.mite, hold = (c, x, y) => { c.vx = clamp((x - c.x) * .2, -3, 3); c.vy = clamp((y - c.y) * .2, -3, 3); };
   const calm2 = (s, i, st, t) => { const v = s.vb[i]; calm(s, i, st, t); s.vb[i] = v; }; // a new state, same progress
   // On a stalk: the foot at hx,hy, the body L px away from the wall.
@@ -118,13 +127,13 @@ export function micro(K) {
     [A.dilep](s, i, k, D) { // vc: the side of the next lash
       const x = s.x[i], y = s.y[i], st = s.va[i], o = cell(s, x, y, 100), od = o ? N.d : 1e9, ox = N.x, oy = N.y; if (od < 5 && rammed(s, i) && !s.on[i]) return; if (s.vc[i] !== 1) s.vc[i] = -1; let a = s.an[i], L = 42;
       if (st === 0) {
-        a += sin(k * .035 + i) * .55; const j = s.hunt(i, 90), dj = j >= 0 ? hypot(s.x[j] - x, s.y[j] - y) : 1e9, you = o && !sated(s, i) && od < dj; if (j >= 0 && dj < 13 + s.sz[j]) { s.eat(i, j); return; }
+        a += sin(k * .035 + i) * .55; const j = scent(s, i, 190), dj = j >= 0 ? hypot(s.x[j] - x, s.y[j] - y) : 1e9, you = o && !sated(s, i) && od < dj; if (j >= 0 && dj < 13 + s.sz[j]) { s.eat(i, j); return; }
         if ((you ? od : dj) < 46 && s.tm[i] <= 0) { calm(s, i, 1, 40); s.vc[i] = -s.vc[i]; say(s, 'f_dilep', i); }
-        trail(s, i); if (you) steer(s, i, ox, oy, D.sp * (s.tm[i] > 0 ? .4 : 1), .06); else if (j >= 0) steer(s, i, s.x[j] - x, s.y[j] - y, D.sp, .06); else if (G.f < 90 && !sated(s, i)) steer(s, i, G.x, G.y, D.sp, .06); else wander(s, i, 90, D.sp * .7); mv(s, i, 5); if (!s.on[i]) return; if (hypot(s.vx[i], s.vy[i]) > .04) s.an[i] = turn(s.an[i], atan2(s.vy[i], s.vx[i]), .04);
+        trail(s, i); if (you) steer(s, i, ox, oy, D.sp * (s.tm[i] > 0 ? .4 : 1), .06); else if (j >= 0) { const w = s.fa.way[i]; steer(s, i, w[0] - x, w[1] - y, D.sp * 1.9, .2); } else if (G.f < 90 && !sated(s, i)) steer(s, i, G.x, G.y, D.sp, .06); else wander(s, i, 90, D.sp * .7); mv(s, i, j >= 0 ? 0 : 5); if (!s.on[i]) return; if (hypot(s.vx[i], s.vy[i]) > .04) s.an[i] = turn(s.an[i], atan2(s.vy[i], s.vx[i]), .04);
       } else {
         s.vx[i] *= .85; s.vy[i] *= .85; mv(s, i, 5); if (!s.on[i]) return;
         if (st === 1) { s.vb[i] = 1 - s.tm[i] / 40; if (o && s.tm[i] > 14) s.an[i] = turn(s.an[i], atan2(oy, ox), .06); a = s.an[i] + s.vc[i] * 1.4 * min(1, s.vb[i] * 1.6); L = 42 - 8 * s.vb[i]; if (s.tm[i] <= 0) { calm(s, i, 2, 22); say(s, 'f_lash', i); } }
-        else { const p = s.vb[i] = 1 - s.tm[i] / 22; a = s.an[i] + s.vc[i] * 1.4 * (1 - 2 * p); L = 46; for (const q of [16, 30, 44]) { const X = x + cos(a) * q, Y = y + sin(a) * q, h = cell(s, X, Y, 5); if (h && !dashed(s) && bite(s, i, h, D.dmg, 30)) (s.fa.numb ||= new Map()).set(h, k + 90); s.near(X, Y, 5, j => { const t = s.ty[j]; if (j === i || !plain(t) || t === A.dilep || s.stun[j] > k + 60) return; s.stun[j] = k + 90; if (foeType(t)) s.hit(j, 6 * tough(s, j), 0, 0, false); }); } if (s.tm[i] <= 0) calm(s, i, 0, 110); }
+        else { const p = s.vb[i] = 1 - s.tm[i] / 22; a = s.an[i] + s.vc[i] * 1.4 * (1 - 2 * p); L = 46; for (const q of [16, 30, 44]) { const X = x + cos(a) * q, Y = y + sin(a) * q, h = cell(s, X, Y, 5); if (h && !dashed(s) && bite(s, i, h, D.dmg, 30)) (s.fa.numb ||= new Map()).set(h, k + 90); s.near(X, Y, 5, j => { const t = s.ty[j]; if (j === i || !plain(t) || t === A.dilep || s.stun[j] > k + 60) return; s.stun[j] = k + (s.eats(i, j) ? 160 : 90); if (foeType(t)) s.hit(j, 6 * tough(s, j), 0, 0, false); }); } if (s.tm[i] <= 0) calm(s, i, 0, 110); }
       }
       s.hx[i] = s.x[i] + cos(a) * L; s.hy[i] = s.y[i] + sin(a) * L;
     },
@@ -167,7 +176,7 @@ export function micro(K) {
     },
     [A.helio](s, i, k, D) {
       const x = s.x[i], y = s.y[i], H = s.fa.ray ||= {}, h = H[i], o = cell(s, x, y, 32); if (o && dashed(s)) { delete H[i]; if (s.va[i] === 1) calm(s, i, 0, 120); if (N.d < 8) rammed(s, i); return; }
-      s.an[i] += .002; steer(s, i, cos(k * .003 + i), sin(k * .004 + i * 2), s.va[i] ? 0 : D.sp, .04); mv(s, i, 8); if (!s.on[i]) return;
+      s.an[i] += .002; const g = s.va[i] ? -1 : scent(s, i, 170), w = g >= 0 ? s.fa.way[i] : 0; if (w) steer(s, i, w[0] - x, w[1] - y, D.sp * 2.6, .2); else steer(s, i, cos(k * .003 + i), sin(k * .004 + i * 2), s.va[i] ? 0 : D.sp, .04); mv(s, i, w ? 0 : 8); if (!s.on[i]) return;
       if (s.va[i] === 0) {
         if (s.tm[i] > 0 || sated(s, i)) return; if (o) H[i] = { c: o, d: hypot(o.x - x, o.y - y) }; else if ((k + i) % 5 === 0) s.near(x, y, 34, (j, dx, dy) => { const t = s.ty[j]; if (j === i || !plain(t) || still(t) || t === 0 || t === 2 || s.sz[j] > 11 || !(foeType(t) || s.rows[t].prey)) return; H[i] = { j, n: s.gen[j], d: hypot(dx, dy) }; return false; });
         if (H[i]) { calm(s, i, 1, 150); say(s, 'f_helio', i); } return;
@@ -188,7 +197,7 @@ export function micro(K) {
       const x = s.x[i], y = s.y[i], o = cell(s, x, y, 4), b = s.s; s.vb[i] = (s.vb[i] + .03) % 1; if (o) { if (rammed(s, i, 2)) { if (!s.on[i]) return; } else if (s.va[i] === 1 && s.vc[i] === -2 && !dashed(s)) bite(s, i, o, D.dmg, 48); }
       if ((k + i) % 18 === 0) {
         let q = -1, bd = 150 * 150; s.near(x, y, 150, (j, dx, dy) => { const t = s.ty[j], d = dx * dx + dy * dy; if (j === i || t === A.coleps || d >= bd || !plain(t) || !(foeType(t) || s.eats(i, j)) || s.hp[j] > s.maxHp(t) * .75) return; bd = d; q = j; });
-        let you = false; if (!s.over && (b.x - x) ** 2 + (b.y - y) ** 2 < bd) for (const c of b.cells) if (c.hp < c.max * .6) { you = true; break; }
+        let you = false; if (!s.over && (b.x - x) ** 2 + (b.y - y) ** 2 < (s.hid ? min(bd, 1600) : bd)) for (const c of b.cells) if (c.hp < c.max * .6) { you = true; break; }
         const was = s.va[i]; s.vc[i] = you ? -2 : q; s.va[i] = you || q >= 0 ? 1 : 0; if (!was && s.va[i] && i % 4 === 0) say(s, 'f_coleps', i);
       }
       if (s.va[i] === 1) {
@@ -208,7 +217,8 @@ export function micro(K) {
     [A.aeolo](s, i, k, D) {
       const o = cell(s, s.x[i], s.y[i], 4); if (o && s.pt[i] <= k) {
         s.pt[i] = k + 30; if (dashed(s)) { s.hit(i, 99); return; } let e = i; for (let n = 0; n < 8; n++) { const q = behind(s, e); if (q < 0) break; e = q; }
-        const head = lead(s, i); s.tm[head] = 90; s.va[head] = 1; s.an[head] = atan2(-N.y, -N.x); s.pt[head] = max(s.pt[head], k + 30); say(s, 'f_aeolo', i); s.hit(e, 99); if (!s.on[i]) return;
+        const head = lead(s, i); if (head !== i && s.pt[head] > k) e = -1; else {
+        s.tm[head] = 90; s.va[head] = 1; s.an[head] = atan2(-N.y, -N.x); s.pt[head] = max(s.pt[head], k + 30); say(s, 'f_aeolo', i); s.hit(e, 99); if (!s.on[i]) return; }
       }
       if (linked(s, i)) { const j = s.vc[i], dx = s.x[j] - s.x[i], dy = s.y[j] - s.y[i], d = hypot(dx, dy) || 1; if (d > 9) { const q = min(4, d - 9), X = s.x[i] + dx / d * q, Y = s.y[i] + dy / d * q; if (!s.sol(X, Y) || d > 16) { s.x[i] = X; s.y[i] = Y; } else if (!s.sol(X, s.y[i])) s.x[i] = X; else if (!s.sol(s.x[i], Y)) s.y[i] = Y; } if (s.sol(s.x[i], s.y[i]) && !s.sol(s.x[j], s.y[j])) { s.x[i] = s.x[j]; s.y[i] = s.y[j]; } s.an[i] = atan2(dy, dx); s.vx[i] = s.vy[i] = 0; return; }
       if (s.vc[i] >= 0) link(s, i, -1); if (s.va[i] === 1 && s.tm[i] <= 0) s.va[i] = 0; const run = s.va[i] === 1; if ((k + i) % 60 === 0 && !run) s.an[i] += s.r.r(-1, 1); const w = s.an[i] + sin(k * .05 + i) * .6; steer(s, i, cos(w), sin(w), run ? 1.9 : D.sp, .12); if (mv(s, i)) s.an[i] += 1.2 * (i & 1 ? 1 : -1); if (!s.on[i]) return; if ((k + i) % 12 === 0) gulp(s, i, s.x[i], s.y[i], 5, t => t === 0);

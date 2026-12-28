@@ -1,7 +1,7 @@
 # Round 6: the microcosmos
 User, verbatim: "Spin up the team again, papa has a new idea. Go check the youtube channel: Journey to the Microcosmos. To add even more biodiversity and tweak the artstyle even more."
 Older direction still holds: raw, minimal, flat, scientific, never cute, all pixel art, effects extreme, animals diverse. This is a TWEAK of the style, not a new one.
-The Director studied about 100 frames of the channel. Study sheets (private, never copy anything from them into the project or the game): `/private/tmp/claude-501/s/756951626970/scratchpad/micro/hour.jpg`, `colors.jpg`, `hidden.jpg`, `yt/thumbs.png`, and per species `micro/sheets/*.jpg` (the Naturalist adds these). Species facts: `docs/SPECIES6.md`.
+The Director studied about 100 frames of the channel. Study sheets (private, never copy anything from them into the project or the game): `scratchpad/micro/hour.jpg`, `colors.jpg`, `hidden.jpg`, `yt/thumbs.png`, and per species `micro/sheets/*.jpg` (the Naturalist adds these). Species facts: `docs/SPECIES6.md`.
 
 ## What makes that footage so good, and what we take from it
 1. **The light is a technique.** The same life looks different in dark field, relief (DIC), polarised light, phase contrast, fluorescence. So each stratum gets its own optics:
@@ -42,7 +42,7 @@ systems a0c2fe1da062ad43e · ecology accb475d8413b5624 · world a9649ce812c0e60d
 | sim.gut, gutT, gutM | arrays | sim | type id + 1 of the meal, ticks left, ticks at swallowing. gutT / gutM = 1 to 0 |
 | sim.eat(i, j, T?), hunt(i, R), full(i), eats(i, j), larder(type) | functions | sim | The food web. Always eat through sim.eat. A full animal does not hunt. The sim pays the extra food of a full animal |
 | row.breed: n | field | fauna rows | after 3 meals one young, up to n alive |
-| hunting rule | rule | sim, all hunters | hungry hunters take the nearest: you or their prey. A full amoeba or Didinium gargantua (id 3, was Didinium) drifts and leaves you alone, bursting it gives its meal |
+| hunting rule | rule | sim, all hunters | hungry hunters take the nearest: you or their prey. A meal worth 2 or more stops them hunting; bursting a full one gives its meal |
 | `spill` | fx (x, y, r, {meal, v}) and snd `spill::size` | sim.kill | a full animal burst, its meal comes out |
 | `gulp::size` | snd | sim.eat | something was swallowed near you |
 | STRATA[i].optics, opticsName | fields | data.js | dark relief polar phase fluo, and the readable name |
@@ -101,4 +101,5 @@ New fx: `dart` (x, y, r) ring of short needles; `glass` (x, y, r) flat scales fl
 ## Offsets used
 - ecology: 2000000 to 2000399 (encounters, behaviour checks; 10 mortal bot runs)
 - ecology: 2000400 to 2000413 (biomass from cutting halves against normal play); 2000420, 2000421 (Coleps scene)
-- systems: tuning on 70000 to 74095; confirming runs on 2010000 to 2010099
+- final check with hiding (`s.hid`), visible meals and the Aeolosoma fix: 2020000 to 2020099: smart 44, random 23, no producers 19 percent (17 on 2010000)
+- systems: tuning on 70000 to 75039 (food web counts included); confirming runs on 2010000 to 2010099, smart, random and nomaker

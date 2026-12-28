@@ -4,7 +4,7 @@ import { STRATA, SYM, SY, SYN, MUT, MODS, INKS, TIERS, M, MT, MAXT, OWN, EATS, P
 import * as FA from './fauna.js'; import * as SL from './seal.js'; import * as GEN from './gen.js';
 import { generate, TW, TH, T, WW, WH, W, ROCK, SOFT, DET, SULF, FILM, ROOT, BONE, solid } from './gen.js';
 import * as CO from './combo.js';
-import { stepMatter, stepChem, stepLight } from './matter.js';
+import { stepMatter, stepChem, stepLight, inFloc } from './matter.js';
 export { TW, TH, WW, WH };
 export const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, MAXM = 7000, HC = 16, HW = WW / HC, HH = Math.ceil(WH / HC), MAXCELLS = 28;
 const { max, min, hypot, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = PI * 2;
@@ -16,7 +16,7 @@ export const BAL = {
   growA: 62, growB: 8, growC: 1.5, eat: .1, sugar: .22, ferment: .5, burnE: 1.7, cost: 2.4, regrow: .5, tideAt: 80, tideV: .062, tideTop: 230, bossAt: 225, hpL: [1.1, 3.5, 6.5, 15, 19], hpBig: [1, 2.4, 4.2, 12, 13], bioL: [1, .5, .35, .35, .28], oldL: [1, 1, .9, .7, .55], castGap: [75, 70, 55, 45, 36], dmgL: .36, // hpL: small foes, hpBig: r > 4; oldL: share of the swarm for clostridia, phages, Didinium and amoebae
  
   spawn0: .8, spawn1: 1.15, spawn2: .32, eventAt: 45, eventGap: 50, filmJam: 5, filmReach: 60, lockWorm: 16, aim: 90, aimAgain: 55, lockNeedle: 30, lockAgain: 12, wormHp: 14000, titanHp: 50000, dashKeep: 8, bossHold: 120, scent: 1.12,
-  sulfE: .8, whip: .06, lowOn: 5, lowOff: 14, lowRate: .22, lowDmg: .4, lowUp: .5, lowSwim: .8, pair: 1.35, shock: 600, holdSwap: 12, wormCalm: .5, snow: .8, rodMin: 130, gutMax: 40, sated: 4, engulf: .12, gutDrop: 1.5, spill: .25, meals: 3, crowdL: [1.1, 3, 2.9, 8.5, 4], biteL: [1, 1.7, 1.65, 2.35, 1.85], seep: .095, fedCost: .5, geneW: 1.1, start: .6,
+  sulfE: .8, whip: .06, lowOn: 5, lowOff: 14, lowRate: .22, lowDmg: .4, lowUp: .5, lowSwim: .8, pair: 1.35, shock: 600, holdSwap: 12, wormCalm: .5, snow: .8, rodMin: 130, hidR: 40, hidN: .5, gutMax: 40, sated: 4, engulf: .12, gutDrop: 1.5, spill: .25, meals: 3, crowdL: [1.1, 3, 2.9, 8.5, 4], biteL: [1, 1.7, 1.65, 2.35, 1.85], seep: .095, fedCost: .5, geneW: 1.1, start: .6,
 };
 const PAIRS = Object.values(SYN), partner = (a, b) => PAIRS.some(p => (p.a === a && p.b === b) || (p.a === b && p.b === a));
 // Who feeds whom, straight from the metabolism table: the pool one guest fills and the other uses.
@@ -85,7 +85,7 @@ export class Sim {
     this.w = generate(this.seed * 13 + lv * 101 + (mods.length ? mods[0].length : 0), S.id, mods); this.g = this.w.g; this.dirty = true; this.lt_ = 0; this.film.fill(0);
     this.on.fill(0); this.hc.fill(-1); this.hs.fill(0); this.free.length = 0; this.n = 0; this.alive = this.foes = 0; this.cnt.fill(0); this.veins = []; this.fa = {}; this.seal = null; this.acc = 0;
     this.morsels = []; this.shots = []; this.harps = []; this.clouds = []; this.hunters = []; this.threads = []; this.rings = []; this.wild = []; this.trade = null; this.event = null; CO.reset(this); this.nextEvent = BAL.eventAt * 60; this.castGap = BAL.castGap[lv];
-    this.boss = null; this.hold = this.owed = 0; this.bossDone = !S.boss; this.ready = false; this.forced = false; this.gate = 0; this.exitT = 0; this.exit = null; this.done = false;
+    this.boss = null; this.hold = this.owed = 0; this.bossDone = !S.boss; this.hid = false; this.hide = 0; this.ready = false; this.forced = false; this.gate = 0; this.exitT = 0; this.exit = null; this.done = false;
     for (const f of [this.o2, this.su, this.sg, this.lum]) f.fill(0); this.tide = WH + 40; this.tideOn = false;
     const px = this.w.start.x * T, py = this.w.start.y * T; s.x = px; s.y = py; s.vx = s.vy = s.dash = s.dcd = s.rel = 0;
     s.cells.forEach((c, i) => { c.x = px + cos(i * 2.4) * sqrt(i) * 7; c.y = py + sin(i * 2.4) * sqrt(i) * 7; c.vx = c.vy = 0; c.hp = c.max; c.hun = c.dorm = 0; c.lost = c.fed = c.shock = 0; c.to = null; c.ran = -999; c.by = null; }); s.inv = 120; s.en = max(s.en, s.store * BAL.start); s.ox = min(s.ox, BAL.oxBurn / 2);
@@ -148,6 +148,12 @@ export class Sim {
       for (const k of SY) { m.run.pow[k] = R.pow[k]; m.run.lv[k] = R.lv[k]; } m.run.syn = new Set(R.syn); m.run.seen = new Set(R.seen); for (const k of KEEP) m.s[k] = B[k];
       m.s.cells = d.cells.map(c => { const q = { x: 0, y: 0, vx: 0, vy: 0, sym: c.sym }; for (const k of CELL) q[k] = c[k]; return q; }); m.startLevel(d.mods, d.key); return m;
     } catch { return null; }
+  }
+
+  // Inside a clump of debris: after half a second hunters beyond BAL.hidR lose you. Most of the body has to be covered. A dash gives you away.
+  cover() {
+    const s = this.s, C = s.cells; let n = 0; if (s.dash <= 0 && inFloc(this, s.x, s.y)) for (const c of C) if (inFloc(this, c.x, c.y)) n++;
+    this.hide = n >= C.length * BAL.hidN && n ? this.hide + 1 : 0; if (this.hide === 3) this.snd('floc', s.x); this.hid = this.hide > 2;
   }
 
   // ---- organisms -----------------------------------------------------------
@@ -232,7 +238,7 @@ export class Sim {
         if (F[c] < 60 && this.tm[i] <= 0) { this.tm[i] = max(70, 210 - this.run.level * 24); if (this.hostile() < this.cap()) { for (let q = 0; q < 2 + (this.run.level >> 1); q++) this.spawn(M.clost, x + r.r(-6, 6), y + r.r(-6, 6)); this.fl[i] = 3; } }
         this.touch(i, D.dmg, 40, bx0, bx1, by0, by1); continue;
       } else {
-        let sp = D.sp * spdL * (this.inf[i] ? .7 : 1), ax = 0, ay = 0; const f = F[c], eater = t === M.amoeba || t === M.ciliate, sated = eater && this.gutT[i] > 0 && this.meal(i) > BAL.sated; let j = eater && !sated ? this.hunt(i, 80) : -1; if (j >= 0 && f * 8 < hypot(this.x[j] - x, this.y[j] - y)) j = -1; // hungry: whatever is nearest, you or its prey
+        let sp = D.sp * spdL * (this.inf[i] ? .7 : 1), ax = 0, ay = 0; const f = this.hid && hypot(s.x - x, s.y - y) > BAL.hidR ? NOPE : F[c], eater = t === M.amoeba || t === M.ciliate, sated = eater && this.gutT[i] > 0 && this.meal(i) > BAL.sated; let j = eater && !sated ? this.hunt(i, 80) : -1; if (j >= 0 && f * 8 < hypot(this.x[j] - x, this.y[j] - y)) j = -1; // hungry: whatever is nearest, you or its prey
         if (sated && f > 3) { sp *= .3; if ((k + i) % 40 === 0) this.an[i] += r.r(-1, 1); ax = cos(this.an[i]); ay = sin(this.an[i]); }
         else if (j >= 0) { ax = this.x[j] - x; ay = this.y[j] - y; if (t === M.ciliate) { sp *= 1.8; if (ax * ax + ay * ay < 130) this.eat(i, j); } }
         else if (f < 9) { this.nearBody(x, y); ax = this.nx - x; ay = this.ny - y; }
@@ -564,7 +570,7 @@ export class Sim {
   step() {
     if (this.over) { this.closing(); return; } const k = ++this.tick; this.lt_++; this.run.time++; this.hash(); this.player(); if (this.done) { this.exitT++; return; }
     if (k % 14 === 0) this.bfs(); if (k % 30 === 0 && this.run.level > 0 && this.run.level < 4) this.gradient(); if (k % 4 === 0) stepChem(this); if (k % 45 === 0) stepLight(this); if (k % 3 === 0) { const L = this.lum; for (let i = 0; i < FN; i++) if (L[i] > 0) L[i] = L[i] < .03 ? 0 : L[i] * .9; }
-    stepMatter(this); this.water(); this.spawner(); this.organisms(); this.metabolism(); this.hosting(); if (this.hold && !--this.hold) for (; this.owed; this.owed--) { this.pending++; this.ev('divide', this.s.x, this.s.y); } if (!this.hold && !this.pending && this.regrow.length && k % this.regrowGap === 0) this.growBack(); if (this.boss) this.bossAI();
+    stepMatter(this); if (k % 10 === 0 || this.s.dash > 0) this.cover(); this.water(); this.spawner(); this.organisms(); this.metabolism(); this.hosting(); if (this.hold && !--this.hold) for (; this.owed; this.owed--) { this.pending++; this.ev('divide', this.s.x, this.s.y); } if (!this.hold && !this.pending && this.regrow.length && k % this.regrowGap === 0) this.growBack(); if (this.boss) this.bossAI();
     const P = this.shots; for (let q = P.length - 1; q >= 0; q--) { const p = P[q]; p.t++; p.x += p.vx; p.y += p.vy; if (p.t > 260 || this.tile(p.x, p.y) === FILM) { P.splice(q, 1); continue; } for (const c of this.s.cells) if (hypot(c.x - p.x, c.y - p.y) < c.r + 2) { if (this.s.dash <= 0) this.hurt(c, 8, 'shot', p.x, p.y); P.splice(q, 1); break; } }
     SL.stepSeal?.(this); this.progress();
   }
