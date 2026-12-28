@@ -4,7 +4,7 @@ import WebKit
 // Serves the bundled game over symbiosis://game/ so ES modules and localStorage work without a web server.
 final class Files: NSObject, WKURLSchemeHandler {
     let root = Bundle.main.resourceURL!.appendingPathComponent("game").standardizedFileURL
-    let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "json": "application/json", "png": "image/png"]
+    let types = ["html": "text/html", "js": "text/javascript", "mjs": "text/javascript", "json": "application/json", "png": "image/png", "jpg": "image/jpeg"]
     func webView(_ w: WKWebView, start t: WKURLSchemeTask) {
         let url = t.request.url!
         let path = url.path.isEmpty || url.path == "/" ? "/index.html" : url.path
@@ -22,7 +22,7 @@ final class Files: NSObject, WKURLSchemeHandler {
 }
 
 final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
-    var window: NSWindow!, web: WKWebView!, awake: NSObjectProtocol?
+    var window: NSWindow!, web: WKWebView!, awake: NSObjectProtocol?, pads: Pads!
     let smoke = CommandLine.arguments.firstIndex(of: "--smoke").map { CommandLine.arguments[$0 + 1] }
     func applicationDidFinishLaunching(_ n: Notification) {
         let c = WKWebViewConfiguration()
@@ -38,6 +38,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         web = WKWebView(frame: .zero, configuration: c); web.navigationDelegate = self
         window.contentView = web; window.makeKeyAndOrderFront(nil); window.makeFirstResponder(web)
         NSApp.activate(ignoringOtherApps: true)
+        pads = Pads { [weak self] js in self?.web.evaluateJavaScript(js) }; pads.start()
         web.load(URLRequest(url: URL(string: "symbiosis://game/index.html" + (smoke == nil ? "" : "?dev"))!))
     }
     func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { print("load failed: \(e)") }
@@ -45,6 +46,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { stayAwake(false); w.reload() }
     // --smoke <png>: self-test used by build.sh. Plays a bot for a while, prints stats, saves a snapshot, quits.
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
+        pads.changed() // a new page knows no controllers yet
         guard let out = smoke else { return }
         let js = """
         await new Promise(r=>setTimeout(r,1500)); const g=window.__game; if(!g) return 'NO GAME'; let raf=0; (function f(){raf++;requestAnimationFrame(f)})(); await new Promise(r=>setTimeout(r,1000));
@@ -53,7 +55,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         const keep=setInterval(()=>{s.pending=0; if(g.G.state!=='play') g.G.state='play';},5); await new Promise(r=>setTimeout(r,500)); g.stat.rec.reset(); await new Promise(r=>setTimeout(r,8000)); const live=g.stat.report(); clearInterval(keep);
         // one picture including the wait for the GPU: a block of 100, because WebKit rounds its clock
         const gl=g.R.g,px=new Uint8Array(4),fin=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,px)}; fin(); const d0=performance.now(); for(let i=0;i<100;i++){g.draw();fin();} const drawGpu=(performance.now()-d0)/100;
-        return JSON.stringify({live,drawGpu,internal:g.R.w+'x'+g.R.h+' x'+g.R.S,isolated:self.crossOriginIsolated,shared:typeof SharedArrayBuffer,before,wrote,raf,visibility:document.visibilityState,time:await (async()=>{const t=[];for(let i=0;i<300;i++){const a=performance.now();s.pending=0;s.step();s.events.length=0;t.push(performance.now()-a);}t.sort((a,b)=>a-b);return {simAvg:t.reduce((a,b)=>a+b)/300,simWorst:t[299]}})(),organisms:s.alive,sim:g.stat.sim,draw:g.stat.draw,fps:g.stat.fps,storage:localStorage.getItem('smoke'),state:g.G.state});
+        return JSON.stringify({live,drawGpu,internal:g.R.w+'x'+g.R.h+' x'+g.R.S,isolated:self.crossOriginIsolated,shared:typeof SharedArrayBuffer,before,wrote,raf,visibility:document.visibilityState,time:await (async()=>{const t=[];for(let i=0;i<300;i++){const a=performance.now();s.pending=0;s.step();s.events.length=0;t.push(performance.now()-a);}t.sort((a,b)=>a-b);return {simAvg:t.reduce((a,b)=>a+b)/300,simWorst:t[299]}})(),organisms:s.alive,sim:g.stat.sim,draw:g.stat.draw,fps:g.stat.fps,storage:localStorage.getItem('smoke'),state:g.G.state,pads:g.pads.list().map(p=>p.id+' '+p.mapping)});
         """
         web.callAsyncJavaScript(js, arguments: [:], in: nil, in: .page) { r in
             switch r { case .success(let v): print("smoke: \(v)"); print("screen: \(self.window.screen?.maximumFramesPerSecond ?? 0) Hz at most, \(self.window.screen?.localizedName ?? "none")"); case .failure(let e): print("smoke failed: \(e)") }
@@ -68,7 +70,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleDisplaySleepDisabled], reason: "Playing Symbiosis") }
         else if !on, let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
     }
-    func applicationDidResignActive(_ n: Notification) { stayAwake(false) }
+    func applicationDidResignActive(_ n: Notification) { stayAwake(false); pads?.front(false) }
+    func applicationDidBecomeActive(_ n: Notification) { pads?.front(true) }
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         if m.name == "play" { stayAwake((m.body as? Bool) ?? false); return }
         switch m.body as? String { case "quit": NSApp.terminate(nil); case "fullscreen": window.toggleFullScreen(nil); default: break }

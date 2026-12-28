@@ -21,7 +21,8 @@ function amount(p, q) {
 export class Pads {
   constructor(store) { this.store = store; this.cur = -1; this.base = {}; this.prev = {}; this.hits = {}; this.used = false; this.learn = null; this.clear(); }
   clear() { this.on = this.far = false; this.x = this.y = this.mx = this.my = 0; this.down = {}; this.film = this.swap = this.ok = false; }
-  list() { try { return [...(navigator.getGamepads?.() || [])].filter(q => q && q.connected !== false && q.buttons.length >= 4 && q.axes.length >= 2); } catch { return []; } }
+  // window.__pads: controllers the Mac app reads itself, because WebKit does not show them (mac/pads.swift).
+  list() { try { return [...(navigator.getGamepads?.() || []), ...(globalThis.__pads || [])].filter(q => q && q.connected !== false && q.buttons.length >= 4 && q.axes.length >= 2); } catch { return []; } }
   get pad() { return this.list().find(q => q.index === this.cur) || null; }
   map(p = this.pad) { return p && this.store.pads[p.id] || DEFAULT; }
   custom(p = this.pad) { return !!(p && this.store.pads[p.id]); }

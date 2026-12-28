@@ -14,6 +14,6 @@ cat > "$A/Contents/Info.plist" <<P
 <key>CFBundleIconFile</key><string>icon</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>0.1.0</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string><key>NSHighResolutionCapable</key><true/><key>LSApplicationCategoryType</key><string>public.app-category.games</string></dict></plist>
 P
-swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 mac/main.swift -o "$A/Contents/MacOS/Symbiosis" -framework Cocoa -framework WebKit
+swiftc -O -swift-version 5 -target arm64-apple-macosx13.0 mac/main.swift mac/pads.swift -o "$A/Contents/MacOS/Symbiosis" -framework Cocoa -framework WebKit -framework IOKit -framework GameController
 codesign --force --sign - "$A" 2>/dev/null
 echo "Built $A ($(du -sh "$A" | cut -f1 | tr -d ' '))"
