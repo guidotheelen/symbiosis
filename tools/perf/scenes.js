@@ -15,4 +15,4 @@ K.scenes = {
   divide: () => { const s = go(1, ['cyano', 'aerobe', 'spiro'], 300); s.bud('cyano'); }, gate: () => { const s = go(0, ALL.slice(0, 9), 100); s.s.cells.forEach(c => { c.x = s.exits[0].x; c.y = s.exits[0].y + 90; }); s.ready = true; g.run(20); },
   title: () => { g.G.it = 60; }, notebook: () => { g.G.it = 200; g.G.state = 'notebook'; g.G.tab = 1; }, partner: () => { g.G.it = 200; g.G.state = 'partner'; }, pause: () => { go(2, ['cyano', 'aerobe']); g.G.state = 'pause'; K.live = false; }, trans: () => { const s = go(0, ALL.slice(0, 5), 100); K.live = false; s.s.cells.forEach(c => { c.hp = c.max; }); s.exit = null; s.done = true; s.exitT = 105; },
 };
-K.set = async n => { window.__seed?.(4321); K.live = K.rich = false; K.full = 0; g.save.set.flash = 0; await K.scenes[n](); };
+K.set = async n => { g.view.shoal = false; /* newer than the baseline picture: off, so the rest can be compared */ window.__seed?.(4321); K.live = K.rich = false; K.full = 0; g.save.set.flash = 0; await K.scenes[n](); };
