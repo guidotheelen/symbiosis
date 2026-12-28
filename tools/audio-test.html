@@ -1,0 +1,37 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Symbiosis audio test</title>
+<style>
+  body { background: #0e1518; color: #e8e2c8; font: 14px ui-monospace, monospace; max-width: 760px; margin: 32px auto; }
+  button { background: #22333a; color: inherit; border: 0; padding: 8px 12px; margin: 3px; font: inherit; cursor: pointer; }
+  button.on { background: #c9963c; color: #0e1518; }
+  label { display: block; margin: 10px 0; } input[type=range] { width: 320px; vertical-align: middle; }
+</style>
+<h1>Symbiosis audio test</h1>
+<p>Serve the project (npm run serve) and open /tools/audio-test.html.</p>
+<h2>Music</h2><div id="moods"></div>
+<label>Intensity <input id="int" type="range" min="0" max="1" step="0.01" value="0"></label>
+<label>Music volume <input id="mv" type="range" min="0" max="1" step="0.01" value="1"></label>
+<label>Effects volume <input id="sv" type="range" min="0" max="1" step="0.01" value="1"></label>
+<label><input id="pause" type="checkbox"> paused</label>
+<label><input id="chaos" type="checkbox"> chaos (300 effects a second)</label>
+<h2>Effects</h2><div id="sfx"></div>
+<script type="module">
+import { audio } from '../src/audio.js';
+const busy = 'eat hit pop harpoon whip toxin dig phage exchange swarm'.split(' ');
+const rare = 'flash hurt celllost dash host draft divide chain chainslow nodash dashready low shock ignite card select move syntrophy secrete event gate ascend tide cyst bossroar bosshit wormdead titandead gameover victory label'.split(' ');
+const $ = id => document.getElementById(id);
+let mood = null;
+const button = (box, text, fn) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { audio.init(); fn(b); }; box.append(b); };
+for (const m of 'title vent mat sediment soil leaf boss gameover victory'.split(' ')) {
+  button($('moods'), m, b => { mood = m; for (const x of $('moods').children) x.classList.toggle('on', x === b); });
+}
+for (const n of [...busy, ...rare]) button($('sfx'), n, () => audio.play(n));
+$('mv').oninput = $('sv').oninput = () => audio.setVolume(+$('mv').value, +$('sv').value);
+$('pause').onchange = e => audio.setPaused(e.target.checked);
+(function frame() {
+  if (mood) audio.setMusic(mood, +$('int').value);
+  if ($('chaos').checked) for (let i = 0; i < 5; i++) audio.play(busy[Math.floor(Math.random() * busy.length)], { pan: Math.random() * 2 - 1 });
+  requestAnimationFrame(frame);
+})();
+</script>

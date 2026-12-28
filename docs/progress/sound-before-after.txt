@@ -1,0 +1,35 @@
+Same gain for every clip: what the game sends out at its default volumes (music 7, effects 8).
+All of it was judged by measurement only. Nobody has listened to it.
+
+0:00.0   1  BEFORE  A wild partner joins, small body: 14 knocks, then the join
+0:05.3   1  AFTER   A wild partner joins, small body: 14 knocks, then the join
+0:11.5   2  BEFORE  The same with a body of 20 cells
+0:17.3   2  AFTER   The same with a body of 20 cells
+0:23.8   3  BEFORE  Dividing, with a new partner (hunter), body of 9
+0:27.9   3  AFTER   Dividing, with a new partner (hunter), body of 9
+0:32.9   4  BEFORE  Ready to divide
+0:36.3   4  AFTER   Ready to divide
+0:40.4   5  BEFORE  Eating 14 morsels in a row
+0:43.9   5  AFTER   Eating 14 morsels in a row
+0:48.3   6  BEFORE  Killing: small, small, large, small, large
+0:51.4   6  AFTER   Killing: small, small, large, small, large
+0:55.4   7  BEFORE  Weapons, not stacked: harpoon, whip, toxin, hunters, each twice
+0:59.9   7  AFTER   Weapons, not stacked: harpoon, whip, toxin, hunters, each twice
+1:05.3   8  BEFORE  Dash, twice
+1:07.8   8  AFTER   Dash, twice
+1:11.2   9  BEFORE  Hurt, hurt, then a cell is lost
+1:15.3   9  AFTER   Hurt, hurt, then a cell is lost
+1:20.3  10  BEFORE  Light bacterium flashes, twice
+1:24.0  10  AFTER   Light bacterium flashes, twice
+1:28.6  11  BEFORE  Boss roars, then takes three hits
+1:33.7  11  AFTER   Boss roars, then takes three hits
+1:39.7  12  BEFORE  Large enough to leave: the signal
+1:44.7  12  AFTER   Large enough to leave: the signal
+1:50.4  13  BEFORE  A partner joins in the vent, inside the real music
+1:58.0  13  AFTER   A partner joins in the vent, inside the real music
+2:06.3  14          NEW ONLY: harpoon tier 0, 1, 2, 3 with toxin; then the full-length lance
+2:13.1  15          NEW ONLY: a chain of blasts
+2:17.4  16          NEW ONLY: a partner reaches tier 3, then a third level wakes (the largest sound of a run)
+2:28.3  17          NEW ONLY: the seal. Pushed twice, a piece gives way three times, cracks, breaks, opens
+2:40.6  18          NEW ONLY: warnings. A neck draws back and strikes; a noose closes; something digs through the wall; a straw drinks a partner
+2:50.6  19          NEW ONLY: a helper joins, a gift, a rare visitor
