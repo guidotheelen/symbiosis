@@ -50,7 +50,7 @@ Each item is either in, with before and after numbers and its check, or dropped 
 | `node tools/perf/ref.mjs check` | The state of 34 scenes, every 100 ticks, equals the reference of 5207d1a. `record [tree]` makes a new reference after a change of the rules. | None. A radius changed by 0.005% in `near()` shows in 33 of 34 scenes. |
 | `node tools/perf/pix.mjs A B [folder]` | 21 scenes, 24 frames each, are the same pixel for pixel in two copies of the game. | None |
 | `node tools/perf/ab.mjs sim A B` | Speed of the simulation, rounds A B B A. Every tick keeps its fastest time over the rounds. | Under 1% (median), 5% (p99) at load 27 |
-| `node tools/perf/ab.mjs draw A B` | Speed of one picture, script alone and with the GPU. | 3% script, 3% with GPU, 9% p95 |
+| `node tools/perf/ab.mjs draw A B` | Speed of one picture, script alone and with the GPU. The quietest of 16 short blocks counts. | 5% script; with GPU 6%, p95 up to 24%, when other programs use the GPU |
 
 A frozen copy to compare with: `git archive 5207d1a src tools index.html | tar -x -C <folder>`.
 A change stays when it gains 3% or more on the simulation or 5% or more on the picture, or removes garbage without costing time.
@@ -59,6 +59,7 @@ A change stays when it gains 3% or more on the simulation or 5% or more on the p
 | Item | Verdict | Before -> after | Check |
 |---|---|---|---|
 | 1 Recorder (5a) | In: `__game.stat.report()`, src/stat.js; `--smoke` prints it with the time per picture including the GPU and what the display can do | First WebKit numbers, see below | Pixels same |
+| 2 Less garbage (3a) | In. Closures out of `organisms()`, a small `hypot()` in place of `Math.hypot`, colours as arrays (`R.fill`), no `Object.create` of the living simulation | Tick, 6,000 organisms: garbage 1,211 -> 124 KB, median 3.06 -> 2.30 ms, p99 6.45 -> 5.28 (load 23-33). Full stacks: 1,733 -> 472 KB, 2.33 -> 1.93 ms (load 33-39). Picture: garbage 702 -> 427 KB and 1,035 -> 544 KB, script -3 to -10% (load 15-19), GPU time unchanged within its noise | State and pixels same, `hypot.mjs` 48.6 million pairs same |
 
 ### First WebKit numbers (item 1, Mac app, M3 Pro, load 25, 4,000 organisms falling to 2,000)
 - The clock of WebKit has steps of 1 ms: means are good, percentiles of short times are not.

@@ -1,7 +1,7 @@
 // ECOLOGY TEAM, round 6: species 36 to 63. Rows, and one behaviour each. Contract: docs/ROUND6.md. The tools come from fauna.js through micro(K), so the two files do not import each other.
 // Like fauna.js: no state in this module (per level state lives in sim.fa), no Math.random, only sim.r. Meals go through sim.eat, which sets the gut.
-import { TW, TH, WW, WH, W, SOFT, DET, MAT, SULF, BONE } from './gen.js';
-const { max, min, hypot, sin, cos, sqrt, abs, PI, atan2 } = Math, TAU = PI * 2, FW = TW >> 1, FN = FW * (TH >> 1), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+import { TW, TH, WW, WH, W, SOFT, DET, MAT, SULF, BONE } from './gen.js'; import { hypot } from './px.js';
+const { max, min, sin, cos, sqrt, abs, PI, atan2 } = Math, TAU = PI * 2, FW = TW >> 1, FN = FW * (TH >> 1), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const row = (key, n, role, hp, r, sp, dmg, bio, e, o, does, fact) => ({ key, n, [role]: 1, role, hp, r, sp, dmg, bio, e, burst: 0, does, fact, ...o });
 export const MICRO = [
   row('chrom', 'Allochromatium vinosum', 'prey', 2, 3.5, .8, 0, 1.4, 2, { burst: 2 }, 'It turns back at the edge of the sulfide, or of the light.', 'It stores sulfur as bright grains inside its own cell.'),

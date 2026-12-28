@@ -10,6 +10,7 @@ import { LOGO } from './ui-logo.js';
 import { save, learn } from './save.js';
 import { Light } from './ui-light.js';
 const { STRATA, SYM, SYN, MODS, MT, M } = D, { min, max, round, floor, hypot, abs, sqrt } = Math, clamp = (v, a, b) => min(b, max(a, v));
+const FN = {}; // sprite names of the letters, joined once
 const SWAP = { 'µ': 'u', '×': 'x', '→': '>', '·': '-', '=': '-', '°': '', '[': '(', ']': ')', _: '-' };
 const TYPE = { copy: 'REPLICATION', evolve: 'SELECTION', gene: 'GENE TRANSFER', syntrophy: 'SYNTROPHY', mutation: 'MUTATION' };
 const BASIC = { rod: 'Half rod, half sphere. It grazes on dissolved sugar.', clost: 'A strict anaerobe: oxygen kills it.', phage: 'Phages outnumber bacteria about ten to one.', ciliate: 'Hunts other ciliates and swallows them whole.', amoeba: 'Flows around its prey and digests it alive.', cyst: 'Spores survive boiling, drought and radiation.', seg: 'Four of every five animals on Earth are nematodes.', titan: 'Its tail contracts and drives a tube through the wall of its host.' };
@@ -48,11 +49,11 @@ export class UI {
   width(s) { let w = 0; for (const c of String(s)) { const g = this.ch(c); if (g) w += (GLYPH[g] ?? 2) + 1; } return w - 1; }
   text(s, x, y, c = INK.h, a = 1, align = 0) {
     s = String(s); if (align) x -= this.width(s) * align; x = round(x);
-    for (const q of s) { const g = this.ch(q); if (!g) continue; if (g !== ' ') this.R.draw('ui', 'f_' + g, 0, x, y, ...c, a); x += (GLYPH[g] ?? 2) + 1; } return x;
+    for (const q of s) { const g = this.ch(q); if (!g) continue; if (g !== ' ') this.R.draw('ui', FN[g] ||= 'f_' + g, 0, x, y, c[0], c[1], c[2], a); x += (GLYPH[g] ?? 2) + 1; } return x;
   }
   wrap(s, w) { const o = []; let l = ''; for (const k of String(s).split(' ')) { if (l && this.width(l + ' ' + k) > w) { o.push(l); l = k; } else l = l ? l + ' ' + k : k; } if (l) o.push(l); return o; }
   para(s, x, y, w, c = INK.g, lh = 10) { for (const l of this.wrap(s, w)) { this.text(l, x, y, c); y += lh; } return y; }
-  rect(x, y, w, h, c) { if (w > 0 && h > 0) this.R.rect('ui', x, y, w, h, ...c); }
+  rect(x, y, w, h, c) { if (w > 0 && h > 0) this.R.fill('ui', x, y, w, h, c); }
   ticks(x, y, w, h, c = INK.d, l = 3) { for (const [a, b, sx, sy] of [[x, y, 1, 1], [x + w - 1, y, -1, 1], [x, y + h - 1, 1, -1], [x + w - 1, y + h - 1, -1, -1]]) { this.rect(sx > 0 ? a : a - l + 1, b, l, 1, c); this.rect(a, sy > 0 ? b : b - l + 1, 1, l, c); } }
   plate(x, y, w, h, c = INK.d) { x = round(x); y = round(y); this.rect(x, y, w, h, INK.k); if (c) this.ticks(x, y, w, h, c); }
   bar(x, y, w, v, c, h = 3) { this.rect(x, y, w, h, INK.s); this.rect(x, y, round(clamp(v, 0, 1) * w), h, c); }

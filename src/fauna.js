@@ -1,9 +1,9 @@
 // ECOLOGY TEAM: the other animals. Species rows, behaviour and casts per stratum. The sim owns the arrays, this file owns what lives in ids 8 to 35; 36 to 63 are in fauna-micro.js.
 // Contract: docs/ROUND5.md. va = state, vb = progress 0..1, vc = link or index, hx,hy = second body point, stun = tick until which it stands still.
 // No imports from data.js or sim.js (data.js builds its tables from FAUNA), no state in this module, no Math.random: only sim.r.
-import { MICRO, micro } from './fauna-micro.js';
+import { MICRO, micro } from './fauna-micro.js'; import { hypot } from './px.js';
 import { TW, TH, T, WW, WH, W, SOFT, DET, FILM, MAT, solid } from './gen.js';
-const { max, min, hypot, sin, cos, sqrt, abs, PI, atan2, floor } = Math, TAU = PI * 2, FW = TW >> 1, FH = TH >> 1, FN = FW * FH, TOP = 84, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const { max, min, sin, cos, sqrt, abs, PI, atan2, floor } = Math, TAU = PI * 2, FW = TW >> 1, FH = TH >> 1, FN = FW * FH, TOP = 84, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const ROD = 0, CLOST = 1, PHAGE = 2, CILIATE = 3, AMOEBA = 4, CYST = 5, SEG = 6, TITAN = 7;
 export const A = { pyroc: 8, folli: 9, beggi: 10, pyrod: 11, vampi: 12, asgard: 13, volvox: 14, spiros: 15, vorti: 16, lacry: 17, dicki: 18, foram: 19, kino: 20, dinop: 21, nocti: 22, gromia: 23, noose: 24, elegans: 25, dicty: 26, folsom: 27, strepto: 28, physar: 29, philod: 30, milnes: 31, hydra: 32, mite: 33, elysia: 34, eugle: 35, ...Object.fromEntries(MICRO.map((q, i) => [q.key, 36 + i])) };
 // hp, r hit radius, sp speed, dmg per bite, bio and e food value, burst = phages when it bursts (0: phages cannot infect it)

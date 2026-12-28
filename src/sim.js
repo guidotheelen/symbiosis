@@ -1,5 +1,5 @@
 // SYSTEMS TEAM: the whole game state and its rules. No browser code, no Math.random: a seed plus inputs replays exactly.
-import { rng } from './px.js';
+import { rng, hypot } from './px.js';
 import { STRATA, SYM, SY, SYN, MUT, MODS, INKS, TIERS, M, MT, MAXT, OWN, EATS, PREY, THREAT, STILL, BOSSY, BURST, BOSS, CARD, RX } from './data.js';
 import * as FA from './fauna.js'; import * as SL from './seal.js'; import * as GEN from './gen.js';
 import { generate, TW, TH, T, WW, WH, W, ROCK, SOFT, DET, SULF, FILM, ROOT, BONE, solid } from './gen.js';
@@ -7,7 +7,7 @@ import * as CO from './combo.js';
 import { stepMatter, stepChem, stepLight } from './matter.js';
 export { TW, TH, WW, WH };
 export const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, MAXM = 7000, HC = 16, HW = WW / HC, HH = Math.ceil(WH / HC), MAXCELLS = 28;
-const { max, min, hypot, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = PI * 2;
+const { max, min, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = PI * 2;
 const SEAL = GEN.SEAL ?? 11, BIND = GEN.BIND ?? 12, plug = t => t === SEAL || t === BIND; // the plug in the way up: solid, and only seal.js may change it (it sets sim.unseal)
 const NOPE = 30000, AROUND = [0, 1, -1, FW, -FW];
 // Balance numbers in one place. Rates are per tick (60 per second).
@@ -185,8 +185,11 @@ export class Sim {
   larder(t) { let n = 0; for (let j = 0; j < MAXT; j++) if (EATS[t * MAXT + j]) n += this.cnt[j]; return n; } // how much prey lives here for type t
   // The nearest prey in sight, or -1. Looks around once in 16 ticks and remembers, so it may be called every tick. An animal with a real meal in it (worth 2 or more) does not hunt.
   hunt(i, R = 70) {
-    if (this.gutT[i] > 0 && this.meal(i) >= 2) return -1; let j = this.tg[i]; if (j >= 0 && (!this.on[j] || this.gen[j] !== this.tgG[i])) j = this.tg[i] = -1; if ((this.tick + i) % 16) return j;
-    const o = this.ty[i] * MAXT, x = this.x[i], y = this.y[i]; let bd = 1e9; j = -1; this.near(x, y, R, (q, dx, dy) => { if (q === i || !EATS[o + this.ty[q]]) return; const d = dx * dx + dy * dy; if (d < bd) { bd = d; j = q; } });
+    if (this.gutT[i] > 0 && this.meal(i) >= 2) return -1; let j = this.tg[i]; if (j >= 0 && (!this.on[j] || this.gen[j] !== this.tgG[i])) j = this.tg[i] = -1; return (this.tick + i) % 16 ? j : this.scan(i, R);
+  }
+  // Functions with a closure stay out of organisms() and other long loops: one captured variable puts all of them on the heap, for every organism in every tick.
+  scan(i, R) {
+    let j = -1; const o = this.ty[i] * MAXT, x = this.x[i], y = this.y[i]; let bd = 1e9; this.near(x, y, R, (q, dx, dy) => { if (q === i || !EATS[o + this.ty[q]]) return; const d = dx * dx + dy * dy; if (d < bd) { bd = d; j = q; } });
     if (j >= 0 && !this.los(x, y, this.x[j], this.y[j])) j = -1; this.tg[i] = j; if (j >= 0) this.tgG[i] = this.gen[j]; return j;
   }
   // i swallows j whole. T: ticks to digest it. An infected meal infects the eater. Close to you, a quarter of it is spilled as crumbs.
@@ -216,9 +219,10 @@ export class Sim {
   organisms() {
     const s = this.s, r = this.r, k = this.tick, B = this.block, F = this.flow, cells = s.cells, spdL = 1 + this.run.level * .05, rich = this.run.mods.includes('rich') ? 140 : 0;
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9; for (const c of cells) { bx0 = min(bx0, c.x); bx1 = max(bx1, c.x); by0 = min(by0, c.y); by1 = max(by1, c.y); } bx0 -= 30; bx1 += 30; by0 -= 30; by1 += 30;
+    const far = i => { const X = this.x[i], Y = this.y[i]; return X < bx0 || X > bx1 || Y < by0 || Y > by1; }; // from your whole body: nearly all of them
     for (let i = 0; i < this.n; i++) {
       if (!this.on[i]) continue; const t = this.ty[i], D = MT[t]; if (this.fl[i]) this.fl[i]--;
-      if (BOSSY[t]) { this.touch(i, D.dmg, 34, bx0, bx1, by0, by1); continue; }
+      if (BOSSY[t]) { if (!far(i)) this.touch(i, D.dmg, 34); continue; }
       if (this.tm[i] > 0) this.tm[i]--; let x = this.x[i], y = this.y[i], vx = this.vx[i], vy = this.vy[i]; const c = this.fi(x, y);
       if (this.inf[i] && --this.inf[i] <= 1) { this.inf[i] = 1; this.kill(i); continue; }
       if (this.poi[i] > 0 && --this.poi[i] % 15 === 0 && CO.strike(this, i, CO.CB.poisonD[max(0, this.inkT[1] - 1)] * this.run.pow.kappa, 0, 0, 0, 2)) continue;
@@ -230,7 +234,7 @@ export class Sim {
         vx = (vx + cos(this.an[i]) * .012) * .95; vy = (vy + sin(this.an[i]) * .012) * .95;
       } else if (t === M.cyst) {
         if (F[c] < 60 && this.tm[i] <= 0) { this.tm[i] = max(70, 210 - this.run.level * 24); if (this.hostile() < this.cap()) { for (let q = 0; q < 2 + (this.run.level >> 1); q++) this.spawn(M.clost, x + r.r(-6, 6), y + r.r(-6, 6)); this.fl[i] = 3; } }
-        this.touch(i, D.dmg, 40, bx0, bx1, by0, by1); continue;
+        if (!far(i)) this.touch(i, D.dmg, 40); continue;
       } else {
         let sp = D.sp * spdL * (this.inf[i] ? .7 : 1), ax = 0, ay = 0; const f = F[c], eater = t === M.amoeba || t === M.ciliate, sated = eater && this.gutT[i] > 0 && this.meal(i) > BAL.sated; let j = eater && !sated ? this.hunt(i, 80) : -1; if (j >= 0 && f * 8 < hypot(this.x[j] - x, this.y[j] - y)) j = -1; // hungry: whatever is nearest, you or its prey
         if (sated && f > 3) { sp *= .3; if ((k + i) % 40 === 0) this.an[i] += r.r(-1, 1); ax = cos(this.an[i]); ay = sin(this.an[i]); }
@@ -246,10 +250,10 @@ export class Sim {
         if (t === M.phage) { ax += r.r(-.8, .8); ay += r.r(-.8, .8); if ((k + i) % 60 === 0 && this.lt[c] > .8 && this.hit(i, .9, 0, 0, false)) continue; }
         if (t === M.ciliate) {
           if (this.tm[i] <= 0 && f < 12 && d < 92) this.tm[i] = 130; // 26 ticks coiled (telegraph), then 18 ticks of charge
-          if (this.tm[i] > 104) sp *= -.25; else if (this.tm[i] > 86) { sp *= 4.6; if (k % 3 === 0) this.near(x, y, 3, j => { if (j !== i && this.ty[j] !== M.ciliate && !STILL[this.ty[j]]) this.hit(j, 9, vx * .5, vy * .5, false); }); if (!this.on[i]) continue; }
+          if (this.tm[i] > 104) sp *= -.25; else if (this.tm[i] > 86) { sp *= 4.6; if (k % 3 === 0) this.ram(i, x, y, vx * .5, vy * .5); if (!this.on[i]) continue; }
         }
-        if (t === M.amoeba && (k + i) % 6 === 0) this.near(x, y, 4, j => { const q = this.ty[j]; if ((q !== M.clost && EATS[t * MAXT + q]) || (q === M.clost && r() < BAL.engulf)) { if (this.inf[j] && !this.inf[i]) this.inf[i] = 400; this.eat(i, j); this.hp[i] = min(this.hp[i] + 3, max(this.hp[i], this.maxHp(t) * 1.6)); this.sz[i] = min(17, this.sz[i] + .12); } });
-        if (t === M.phage && (k + i) % 10 === 0) { this.near(x, y, 2, j => { const q = this.ty[j]; if (BURST[q] && !this.inf[j] && this.on[i]) { this.infect(j); this.remove(i); return false; } }); if (!this.on[i]) continue; }
+        if (t === M.amoeba && (k + i) % 6 === 0) this.engulf(i, x, y);
+        if (t === M.phage && (k + i) % 10 === 0) { this.enter(i, x, y); if (!this.on[i]) continue; }
         vx += (ax * sp - vx) * .13; vy += (ay * sp - vy) * .13; if (t !== M.phage || k % 3 === 0) this.an[i] = atan2(vy, vx);
         const hc = this.hc[i]; if ((k + i) % 2 === 0 && hc >= 0) { const a = this.hs[hc], n = min(this.hs[hc + 1] - a, 60); if (n > 1) for (let q = 0; q < 4; q++) { const j = this.hi[a + ((i * 7 + k + q * 5) % n)]; if (j === i || !this.on[j] || PREY[this.ty[j]]) continue; const dx = x - this.x[j], dy = y - this.y[j], dd = dx * dx + dy * dy, m = this.sz[i] + this.sz[j]; if (dd < m * m) { const f2 = .3 / (sqrt(dd) + .5); vx += dx * f2; vy += dy * f2; } } }
       }
@@ -257,14 +261,18 @@ export class Sim {
       const nx = x + vx, ny = y + vy; let tt = this.tile(nx, y); if (!solid(tt)) x = nx; else { vx *= -.3; if (tt === FILM) this.chew(nx, y, D.dmg || 0, i); else if (t === M.rod) this.an[i] += 2; }
       tt = this.tile(x, ny); if (!solid(tt)) y = ny; else { vy *= -.3; if (tt === FILM) this.chew(x, ny, D.dmg || 0, i); else if (t === M.rod) this.an[i] -= 2; }
       if (solid(this.tile(x, y))) { x += r.r(-3, 3); y += r.r(-3, 3); }
-      this.x[i] = clamp(x, 8, WW - 8); this.y[i] = clamp(y, 8, WH - 8); this.vx[i] = vx; this.vy[i] = vy; if (t !== M.rod && !held) this.touch(i, D.dmg, t === M.clost ? 45 : 60, bx0, bx1, by0, by1);
+      this.x[i] = clamp(x, 8, WW - 8); this.y[i] = clamp(y, 8, WH - 8); this.vx[i] = vx; this.vy[i] = vy; if (t !== M.rod && !held && !far(i)) this.touch(i, D.dmg, t === M.clost ? 45 : 60);
     }
   }
+  // a charging ciliate, a feeding amoeba, a phage that finds a host
+  ram(i, x, y, kx, ky) { this.near(x, y, 3, j => { if (j !== i && this.ty[j] !== M.ciliate && !STILL[this.ty[j]]) this.hit(j, 9, kx, ky, false); }); }
+  engulf(i, x, y) { const t = this.ty[i]; this.near(x, y, 4, j => { const q = this.ty[j]; if ((q !== M.clost && EATS[t * MAXT + q]) || (q === M.clost && this.r() < BAL.engulf)) { if (this.inf[j] && !this.inf[i]) this.inf[i] = 400; this.eat(i, j); this.hp[i] = min(this.hp[i] + 3, max(this.hp[i], this.maxHp(t) * 1.6)); this.sz[i] = min(17, this.sz[i] + .12); } }); }
+  enter(i, x, y) { this.near(x, y, 2, j => { const q = this.ty[j]; if (BURST[q] && !this.inf[j] && this.on[i]) { this.infect(j); this.remove(i); return false; } }); }
   infect(j) { const r = MT[this.ty[j]].r; this.inf[j] = r > 10 ? 400 : r > 6 ? 240 : 130; }
   chew(x, y, d, who = -1) { if (!d) return; if (who >= 0 && this.run.mut.slime && this.stun[who] < this.tick - 60) this.stun[who] = this.tick + 60 * this.run.mut.slime; const i = (y >> 2) * TW + (x >> 2); if ((this.film[i] -= d) <= 0) this.put(i, W); }
   nearBody(x, y) { let bd = 1e9; for (const c of this.s.cells) { const d = (c.x - x) ** 2 + (c.y - y) ** 2; if (d < bd) { bd = d; this.nx = c.x; this.ny = c.y; } } }
-  touch(i, dmg, cd, x0, x1, y0, y1) {
-    const x = this.x[i], y = this.y[i]; if (x < x0 || x > x1 || y < y0 || y > y1) return; const s = this.s, t = this.ty[i], big = BOSSY[t];
+  touch(i, dmg, cd) {
+    const x = this.x[i], y = this.y[i], s = this.s, t = this.ty[i], big = BOSSY[t];
     for (const c of s.cells) {
       const dx = c.x - x, dy = c.y - y, R = c.r + this.sz[i]; if (dx * dx + dy * dy >= R * R) continue; const d = hypot(dx, dy) || 1;
       if (s.dash > 0) { CO.strike(this, i, s.dashDmg * (MT[t].r < 4 ? 2 : .35), this.cb.p, -dx / d * 2.4, -dy / d * 2.4); return; }

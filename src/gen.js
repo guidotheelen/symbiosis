@@ -25,7 +25,7 @@
 //   plugs    one per exit: the seal that closes its throat. {x, bot, hw, bits} in tiles; each bit is a chunk of tiles that comes off as one piece:
 //            {o: 0..1 when it goes as the seal gives way, bind: part of the last layer, x, y, c: [tile indices]}. src/seal.js brings them to life.
 //   Plugs of sealed sites are SOFT, so the unmodified body can always dig in and out. No brine starts near the player in the first two strata.
-import { rng } from './px.js';
+import { rng, hypot } from './px.js';
 export const TW = 304, TH = 368, T = 4, WW = TW * T, WH = TH * T;
 export const W = 0, ROCK = 1, SOFT = 2, DET = 3, SULF = 4, FILM = 5, ROOT = 6, BONE = 7;
 // Moving matter (never solid; body and organisms pass through): acid sulfide brine, oxygen bubble, living microbial mat. Effects on cells live in matter.js.
@@ -36,7 +36,7 @@ export const SEAL = 11, BIND = 12, RUBBLE = 13, sealed = t => t === SEAL || t ==
 export const FLOC = 14, THREAD = 15, GLASS = 16;
 const HARD = Uint8Array.from({ length: 256 }, (_, t) => +((t !== W && t !== DET && t < 8) || t === SEAL || t === BIND || t === GLASS));
 export const solid = t => HARD[t] === 1;
-const { floor, sin, cos, abs, hypot, min, max, PI } = Math;
+const { floor, sin, cos, abs, min, max, PI } = Math;
 export function noise(seed) { const h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 982451653) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
   const v = (x, y) => { const i = floor(x), j = floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - w) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * w; };
   const f = (x, y, o = 3) => { let s = 0, a = .5, t = 0; for (let i = 0; i < o; i++) { s += v(x, y) * a; t += a; x *= 2.03; y *= 2.03; a *= .5; } return s / t; };

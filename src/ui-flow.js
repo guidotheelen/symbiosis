@@ -26,19 +26,19 @@ export class Flow {
     const R = this.ui.R, seg = []; let len = 0;
     for (let i = 0; i + 3 < pts.length; i += 2) {
       const [a, b, c, d] = pts.slice(i, i + 4), l = Math.abs(c - a) + Math.abs(d - b), dx = Math.sign(c - a), dy = Math.sign(d - b); seg.push([a, b, dx, dy, l, len]); len += l;
-      if (lit) R.rect('ui', Math.min(a, c), Math.min(b, d), Math.abs(c - a) + 1, Math.abs(d - b) + 1, ...(live ? col : INK.d)); else for (let q = 0; q <= l; q += 3) R.rect('ui', a + dx * q, b + dy * q, 1, 1, ...INK.d);
+      if (lit) R.fill('ui', Math.min(a, c), Math.min(b, d), Math.abs(c - a) + 1, Math.abs(d - b) + 1, live ? col : INK.d); else for (let q = 0; q <= l; q += 3) R.fill('ui', a + dx * q, b + dy * q, 1, 1, INK.d);
     }
     const [ex, ey] = pts.slice(-2), z = seg[seg.length - 1], c = lit && live ? col : INK.d;
-    for (let i = 1; i < 3; i++) R.rect('ui', z[2] ? ex - z[2] * i : ex - i, z[2] ? ey - i : ey - z[3] * i, z[2] ? 1 : i * 2 + 1, z[2] ? i * 2 + 1 : 1, ...c);
-    if (live) for (let p = (this.t * .55 + seed * 7) % 14; p < len - 2; p += 14) for (const [x, y, dx, dy, l, o] of seg) if (p >= o && p < o + l) R.rect('ui', x + dx * (p - o) - 1, y + dy * (p - o) - 1, 3, 3, ...INK.h);
+    for (let i = 1; i < 3; i++) R.fill('ui', z[2] ? ex - z[2] * i : ex - i, z[2] ? ey - i : ey - z[3] * i, z[2] ? 1 : i * 2 + 1, z[2] ? i * 2 + 1 : 1, c);
+    if (live) for (let p = (this.t * .55 + seed * 7) % 14; p < len - 2; p += 14) for (const [x, y, dx, dy, l, o] of seg) if (p >= o && p < o + l) R.fill('ui', x + dx * (p - o) - 1, y + dy * (p - o) - 1, 3, 3, INK.h);
   }
   node(k, x, y, n, pre) {
     const R = this.ui.R;
-    if (!n && !pre) { for (const [a, b] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) R.rect('ui', x + a, y + b, 1, 1, ...INK.d); return; }
+    if (!n && !pre) { for (const [a, b] of [[-4, -4], [4, -4], [-4, 4], [4, 4]]) R.fill('ui', x + a, y + b, 1, 1, INK.d); return; }
     R.draw('ui', 'sym_' + k, 0, x, y); if (n > 1) this.ui.text('x' + n, x + 8, y - 12, INK.g); if (pre) this.ui.ticks(x - 9, y - 9, 19, 19, this.blink() ? INK.H : INK.d);
   }
   count(s) { const n = {}; for (const c of s.s.cells) if (c.sym) n[c.sym] = (n[c.sym] || 0) + 1; return n; }
-  gauge(id, name, x, y, w, v, max, lit, wait) { const u = this.ui, R = u.R; u.text(name, x, y - 5, lit && !(wait && this.blink()) ? INK.h : INK.d); R.rect('ui', x, y + 4, w, 2, ...INK.s); R.rect('ui', x, y + 4, Math.round(w * clamp(v / max)), 2, ...PCOL[id]); }
+  gauge(id, name, x, y, w, v, max, lit, wait) { const u = this.ui, R = u.R; u.text(name, x, y - 5, lit && !(wait && this.blink()) ? INK.h : INK.d); R.fill('ui', x, y + 4, w, 2, INK.s); R.fill('ui', x, y + 4, Math.round(w * clamp(v / max)), 2, PCOL[id]); }
 
   // ---- the large plate, used while choosing a card. pre = symbiont the card would add, syn = syntrophy it would add
   big(s, x, y, pre, syn) {
@@ -52,8 +52,8 @@ export class Flow {
     P([144, 28, 172, 28, 172, 33], INK.U, 'aerobe', 6); P([144, 58, 170, 58, 170, 53], INK.F, 'aerobe', 7); P([186, 43, 220, 43], INK.U, 'aerobe', 8); P([182, 53, 182, 84, 144, 84], INK.g, 'aerobe', 9);
     this.node('aerobe', x + 176, y + 43, n.aerobe, hot('aerobe')); P([103, 84, 58, 84, 58, 67], INK.g, 'cyano', 10);
     const wired = [...s.run.syn, syn]; // Cable Bacteria: sulfide stands in for oxygen
-    if (wired.includes('cable') && !(syn === 'cable' && this.blink())) { for (let q = 58; q <= 180; q += 3) R.rect('ui', x + q, y + 14, 2, 1, ...INK.o); for (let q = 14; q < 33; q += 3) R.rect('ui', x + 180, y + q, 1, 2, ...INK.o); }
-    const tx = x + 224, f = Math.round(86 * clamp(p.en / p.store)); R.rect('ui', tx, y, 9, 90, ...INK.d); R.rect('ui', tx + 1, y + 1, 7, 88, ...INK.k); R.rect('ui', tx + 2, y + 88 - f, 5, f, ...INK.U);
+    if (wired.includes('cable') && !(syn === 'cable' && this.blink())) { for (let q = 58; q <= 180; q += 3) R.fill('ui', x + q, y + 14, 2, 1, INK.o); for (let q = 14; q < 33; q += 3) R.fill('ui', x + 180, y + q, 1, 2, INK.o); }
+    const tx = x + 224, f = Math.round(86 * clamp(p.en / p.store)); R.fill('ui', tx, y, 9, 90, INK.d); R.fill('ui', tx + 1, y + 1, 7, 88, INK.k); R.fill('ui', tx + 2, y + 88 - f, 5, f, INK.U);
     const outs = Object.keys(OUT).filter(k => n[k] || k === pre); u.text('ENERGY', x + 238, y + 83, INK.U);
     outs.forEach((k, i) => { const ox = x + 236 + (i > 3 ? 62 : 0), oy = y + 8 + (i % 4) * 19; if (i < 4) this.path([ox - 2, oy, ox + 5, oy], INK.U, live(k) && RX[k].in.includes('en'), i, true); this.node(k, ox + 14, oy, 1, hot(k)); u.text(OUT[k], ox + 24, oy - 3, INK.g); });
   }
@@ -70,11 +70,11 @@ export class Flow {
     if (!s.boss) this.thin = 0; if (this.thin) { mk = false; w = Math.max(38, 22 + cols * 14); }
     if (this.left) { rx = 6 + w; by -= s.boss ? 54 : 22; } // in a boss fight the bar may lie below it
     const x = rx - w, y = by - 53, tx = rx - Math.max(14, cols * 14) - 14; u.plate(x, y, w, 53); this.rect = { x, y, w, h: 53 };
-    const f = Math.round(30 * clamp(p.en / p.store)), low = p.low; R.rect('ui', tx, y + 4, 7, 32, ...INK.d); R.rect('ui', tx + 1, y + 5, 5, 30, ...INK.k); if (!low || this.blink()) R.rect('ui', tx + 1, y + 35 - f, 5, f, ...INK.U); u.text('ENERGY', rx - 4, y + 43, low ? INK.h : INK.g, 1, 1);
+    const f = Math.round(30 * clamp(p.en / p.store)), low = p.low; R.fill('ui', tx, y + 4, 7, 32, INK.d); R.fill('ui', tx + 1, y + 5, 5, 30, INK.k); if (!low || this.blink()) R.fill('ui', tx + 1, y + 35 - f, 5, f, INK.U); u.text('ENERGY', rx - 4, y + 43, low ? INK.h : INK.g, 1, 1);
     // A defender that gets no energy is a dimmed shape.
-    outs.forEach((k, i) => { const ox = tx + 15 + Math.floor(i / 3) * 14, oy = y + 9 + (i % 3) * 12, dry = this.starved(s, k), q = dry ? .35 : 1; R.draw('ui', 'sym_' + k, 0, ox, oy, q, q, q); if (!dry && this.on(k) && RX[k].in.includes('en')) R.rect('ui', tx + 7, oy, 2, 1, ...INK.U); });
+    outs.forEach((k, i) => { const ox = tx + 15 + Math.floor(i / 3) * 14, oy = y + 9 + (i % 3) * 12, dry = this.starved(s, k), q = dry ? .35 : 1; R.draw('ui', 'sym_' + k, 0, ox, oy, q, q, q); if (!dry && this.on(k) && RX[k].in.includes('en')) R.fill('ui', tx + 7, oy, 2, 1, INK.U); });
     if (quiet) this.noteR = this.noteQ = null; else this.note(s, n, rx, x, y); if (!mk) return;
-    const o = tx - (n.aerobe ? 118 : 78), P = (a, c, k, i) => n[k] && this.path(a.map((v, j) => v + (j & 1 ? y : o)), c, this.on(k), i), lim = MAKERS.filter(k => n[k]).map(k => this.lim(s, k)), wait = id => lim.includes(id), src = (id, yy, c) => { if (!(wait(id) && this.blink())) R.rect('ui', o, y + yy - 1, 3, 3, ...c); };
+    const o = tx - (n.aerobe ? 118 : 78), P = (a, c, k, i) => n[k] && this.path(a.map((v, j) => v + (j & 1 ? y : o)), c, this.on(k), i), lim = MAKERS.filter(k => n[k]).map(k => this.lim(s, k)), wait = id => lim.includes(id), src = (id, yy, c) => { if (!(wait(id) && this.blink())) R.fill('ui', o, y + yy - 1, 3, 3, c); };
     if (n.sulfur) { src('su', 8, INK.o); P([4, 8, 10, 8], INK.o, 'sulfur', 0); R.draw('ui', 'sym_sulfur', 0, o + 17, y + 8); P([25, 8, 42, 8], INK.U, 'sulfur', 1); }
     if (n.cyano) { src('lt', 25, INK.h); P([4, 25, 10, 25], INK.h, 'cyano', 2); R.draw('ui', 'sym_cyano', 0, o + 17, y + 25); P([25, 28, 42, 28], INK.F, 'cyano', 3); P([25, 23, 34, 23, 34, 13, 42, 13], INK.U, 'cyano', 4); P([44, 43, 17, 43, 17, 33], INK.g, 'cyano', 5); }
     this.gauge('sug', 'SUGAR', o + 46, y + 10, 25, p.sug, 30, 1, wait('sug')); if (n.cyano || n.aerobe) { this.gauge('ox', 'O2', o + 46, y + 26, 25, p.ox, 30, 1, wait('ox')); this.gauge('co', 'CO2', o + 46, y + 41, 25, p.co, 20, 1, wait('co')); }
