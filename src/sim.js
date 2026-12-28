@@ -211,57 +211,59 @@ export class Sim {
   }
   near(x, y, r, fn) {
     const q = r + this.mz, x0 = max(0, (x - q) >> 4), x1 = min(HW - 1, (x + q) >> 4), y0 = max(0, (y - q) >> 4), y1 = min(HH - 1, (y + q) >> 4); if (x1 < 0 || y1 < 0 || x0 >= HW) return;
-    for (let j = y0; j <= y1; j++) for (let k = this.hs[j * HW + x0], e = this.hs[j * HW + x1 + 1]; k < e; k++) { const i = this.hi[k]; if (!this.on[i]) continue; const dx = this.x[i] - x, dy = this.y[i] - y, R = r + this.sz[i]; if (dx * dx + dy * dy < R * R && fn(i, dx, dy) === false) return; }
+    const { hs, hi, on, x: X, y: Y, sz } = this; for (let j = y0; j <= y1; j++) for (let k = hs[j * HW + x0], e = hs[j * HW + x1 + 1]; k < e; k++) { const i = hi[k]; if (!on[i]) continue; const dx = X[i] - x, dy = Y[i] - y, R = r + sz[i]; if (dx * dx + dy * dy < R * R && fn(i, dx, dy) === false) return; }
   }
   // A clear line. Loose debris hides what is behind it once the line has crossed three tiles of it.
   los(x0, y0, x1, y1) { const d = hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 4); let f = 0; for (let k = 1; k < n; k++) { const t = this.tile(x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n); if ((solid(t) && t !== FILM) || (t === GEN.FLOC && ++f > 2)) return false; } return true; }
   target(x, y, r, not = -1) { let b = -1, bd = 1e9; const L = typeof not === 'object' ? not : null; this.near(x, y, r, (i, dx, dy) => { if (!THREAT[this.ty[i]] || i === not || (L && L.includes(i))) return; const d = dx * dx + dy * dy; if (d < bd * .8 && this.los(x, y, this.x[i], this.y[i])) { bd = d; b = i; } }); return b; }
   organisms() {
+    // The arrays of the living as local names: they are made once, in the constructor, and so no call in this loop can replace one.
+    const { x: Px, y: Py, vx: Vx, vy: Vy, an: An, ty: Ty, on: On, fl: Fl, tm: Tm, inf: Inf, poi: Poi, gutT: Gt, stun: St, sz: Sz, hs: Hs, hi: Hi, hc: Hc, o2: O2 } = this;
     const s = this.s, r = this.r, k = this.tick, B = this.block, F = this.flow, cells = s.cells, spdL = 1 + this.run.level * .05, rich = this.run.mods.includes('rich') ? 140 : 0;
     let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9; for (const c of cells) { bx0 = min(bx0, c.x); bx1 = max(bx1, c.x); by0 = min(by0, c.y); by1 = max(by1, c.y); } bx0 -= 30; bx1 += 30; by0 -= 30; by1 += 30;
-    const far = i => { const X = this.x[i], Y = this.y[i]; return X < bx0 || X > bx1 || Y < by0 || Y > by1; }; // from your whole body: nearly all of them
+    const far = i => { const X = Px[i], Y = Py[i]; return X < bx0 || X > bx1 || Y < by0 || Y > by1; }; // from your whole body: nearly all of them
     for (let i = 0; i < this.n; i++) {
-      if (!this.on[i]) continue; const t = this.ty[i], D = MT[t]; if (this.fl[i]) this.fl[i]--;
+      if (!On[i]) continue; const t = Ty[i], D = MT[t]; if (Fl[i]) Fl[i]--;
       if (BOSSY[t]) { if (!far(i)) this.touch(i, D.dmg, 34); continue; }
-      if (this.tm[i] > 0) this.tm[i]--; let x = this.x[i], y = this.y[i], vx = this.vx[i], vy = this.vy[i]; const c = this.fi(x, y);
-      if (this.inf[i] && --this.inf[i] <= 1) { this.inf[i] = 1; this.kill(i); continue; }
-      if (this.poi[i] > 0 && --this.poi[i] % 15 === 0 && CO.strike(this, i, CO.CB.poisonD[max(0, this.inkT[1] - 1)] * this.run.pow.kappa, 0, 0, 0, 2)) continue;
-      if (this.gutT[i] > 0 && --this.gutT[i] === 0) this.digest(i);
+      if (Tm[i] > 0) Tm[i]--; let x = Px[i], y = Py[i], vx = Vx[i], vy = Vy[i]; const c = this.fi(x, y);
+      if (Inf[i] && --Inf[i] <= 1) { Inf[i] = 1; this.kill(i); continue; }
+      if (Poi[i] > 0 && --Poi[i] % 15 === 0 && CO.strike(this, i, CO.CB.poisonD[max(0, this.inkT[1] - 1)] * this.run.pow.kappa, 0, 0, 0, 2)) continue;
+      if (Gt[i] > 0 && --Gt[i] === 0) this.digest(i);
       if (t >= OWN) { FA.stepFauna(this, i); continue; }
-      const held = this.stun[i] > k && !STILL[t]; if (held) { vx *= .88; vy *= .88; }
+      const held = St[i] > k && !STILL[t]; if (held) { vx *= .88; vy *= .88; }
       else if (t === M.rod) {
-        if ((k + i) % 34 === 0) { this.an[i] += r.r(-1.3, 1.3); const g = this.sg; if (g[c + 1] - g[c - 1] > .01) this.an[i] *= .6; if (g[c] > .16 && this.cnt[0] < 300 + rich && r() < .035) this.spawn(M.rod, x + 2, y); }
-        vx = (vx + cos(this.an[i]) * .012) * .95; vy = (vy + sin(this.an[i]) * .012) * .95;
+        if ((k + i) % 34 === 0) { An[i] += r.r(-1.3, 1.3); const g = this.sg; if (g[c + 1] - g[c - 1] > .01) An[i] *= .6; if (g[c] > .16 && this.cnt[0] < 300 + rich && r() < .035) this.spawn(M.rod, x + 2, y); }
+        vx = (vx + cos(An[i]) * .012) * .95; vy = (vy + sin(An[i]) * .012) * .95;
       } else if (t === M.cyst) {
-        if (F[c] < 60 && this.tm[i] <= 0) { this.tm[i] = max(70, 210 - this.run.level * 24); if (this.hostile() < this.cap()) { for (let q = 0; q < 2 + (this.run.level >> 1); q++) this.spawn(M.clost, x + r.r(-6, 6), y + r.r(-6, 6)); this.fl[i] = 3; } }
+        if (F[c] < 60 && Tm[i] <= 0) { Tm[i] = max(70, 210 - this.run.level * 24); if (this.hostile() < this.cap()) { for (let q = 0; q < 2 + (this.run.level >> 1); q++) this.spawn(M.clost, x + r.r(-6, 6), y + r.r(-6, 6)); Fl[i] = 3; } }
         if (!far(i)) this.touch(i, D.dmg, 40); continue;
       } else {
-        let sp = D.sp * spdL * (this.inf[i] ? .7 : 1), ax = 0, ay = 0; const f = F[c], eater = t === M.amoeba || t === M.ciliate, sated = eater && this.gutT[i] > 0 && this.meal(i) > BAL.sated; let j = eater && !sated ? this.hunt(i, 80) : -1; if (j >= 0 && f * 8 < hypot(this.x[j] - x, this.y[j] - y)) j = -1; // hungry: whatever is nearest, you or its prey
-        if (sated && f > 3) { sp *= .3; if ((k + i) % 40 === 0) this.an[i] += r.r(-1, 1); ax = cos(this.an[i]); ay = sin(this.an[i]); }
-        else if (j >= 0) { ax = this.x[j] - x; ay = this.y[j] - y; if (t === M.ciliate) { sp *= 1.8; if (ax * ax + ay * ay < 130) this.eat(i, j); } }
+        let sp = D.sp * spdL * (Inf[i] ? .7 : 1), ax = 0, ay = 0; const f = F[c], eater = t === M.amoeba || t === M.ciliate, sated = eater && Gt[i] > 0 && this.meal(i) > BAL.sated; let j = eater && !sated ? this.hunt(i, 80) : -1; if (j >= 0 && f * 8 < hypot(Px[j] - x, Py[j] - y)) j = -1; // hungry: whatever is nearest, you or its prey
+        if (sated && f > 3) { sp *= .3; if ((k + i) % 40 === 0) An[i] += r.r(-1, 1); ax = cos(An[i]); ay = sin(An[i]); }
+        else if (j >= 0) { ax = Px[j] - x; ay = Py[j] - y; if (t === M.ciliate) { sp *= 1.8; if (ax * ax + ay * ay < 130) this.eat(i, j); } }
         else if (f < 9) { this.nearBody(x, y); ax = this.nx - x; ay = this.ny - y; }
         else if (f < (t === M.phage ? 34 : t === M.amoeba ? 40 : 120)) {
           let bd = f; const cx = c % FW;
           for (let j = -1; j < 2; j++) for (let q = -1; q < 2; q++) { if (cx + q < 0 || cx + q >= FW) continue; const m = c + j * FW + q; if (m < 0 || m >= FN) continue; if (j && q && (B[c + q] || B[c + j * FW])) continue; if (F[m] < bd) { bd = F[m]; ax = q; ay = j; } }
           if (f < 26 && t !== M.amoeba) { ax += sin(i * 1.7) * .35; ay += cos(i * 2.3) * .35; }
-        } else { if ((k + i) % 40 === 0) this.an[i] = r() * TAU; ax = cos(this.an[i]); ay = sin(this.an[i]); sp *= .4; }
+        } else { if ((k + i) % 40 === 0) An[i] = r() * TAU; ax = cos(An[i]); ay = sin(An[i]); sp *= .4; }
         const d = hypot(ax, ay) || 1; ax /= d; ay /= d;
-        if (t === M.clost && this.o2[c] > .22 && (k + i) % 18 === 0 && this.hit(i, 1 + this.o2[c] * 3, 0, 0, false)) continue;
+        if (t === M.clost && O2[c] > .22 && (k + i) % 18 === 0 && this.hit(i, 1 + O2[c] * 3, 0, 0, false)) continue;
         if (t === M.phage) { ax += r.r(-.8, .8); ay += r.r(-.8, .8); if ((k + i) % 60 === 0 && this.lt[c] > .8 && this.hit(i, .9, 0, 0, false)) continue; }
         if (t === M.ciliate) {
-          if (this.tm[i] <= 0 && f < 12 && d < 92) this.tm[i] = 130; // 26 ticks coiled (telegraph), then 18 ticks of charge
-          if (this.tm[i] > 104) sp *= -.25; else if (this.tm[i] > 86) { sp *= 4.6; if (k % 3 === 0) this.ram(i, x, y, vx * .5, vy * .5); if (!this.on[i]) continue; }
+          if (Tm[i] <= 0 && f < 12 && d < 92) Tm[i] = 130; // 26 ticks coiled (telegraph), then 18 ticks of charge
+          if (Tm[i] > 104) sp *= -.25; else if (Tm[i] > 86) { sp *= 4.6; if (k % 3 === 0) this.ram(i, x, y, vx * .5, vy * .5); if (!On[i]) continue; }
         }
         if (t === M.amoeba && (k + i) % 6 === 0) this.engulf(i, x, y);
-        if (t === M.phage && (k + i) % 10 === 0) { this.enter(i, x, y); if (!this.on[i]) continue; }
-        vx += (ax * sp - vx) * .13; vy += (ay * sp - vy) * .13; if (t !== M.phage || k % 3 === 0) this.an[i] = atan2(vy, vx);
-        const hc = this.hc[i]; if ((k + i) % 2 === 0 && hc >= 0) { const a = this.hs[hc], n = min(this.hs[hc + 1] - a, 60); if (n > 1) for (let q = 0; q < 4; q++) { const j = this.hi[a + ((i * 7 + k + q * 5) % n)]; if (j === i || !this.on[j] || PREY[this.ty[j]]) continue; const dx = x - this.x[j], dy = y - this.y[j], dd = dx * dx + dy * dy, m = this.sz[i] + this.sz[j]; if (dd < m * m) { const f2 = .3 / (sqrt(dd) + .5); vx += dx * f2; vy += dy * f2; } } }
+        if (t === M.phage && (k + i) % 10 === 0) { this.enter(i, x, y); if (!On[i]) continue; }
+        vx += (ax * sp - vx) * .13; vy += (ay * sp - vy) * .13; if (t !== M.phage || k % 3 === 0) An[i] = atan2(vy, vx);
+        const hc = Hc[i]; if ((k + i) % 2 === 0 && hc >= 0) { const a = Hs[hc], n = min(Hs[hc + 1] - a, 60); if (n > 1) for (let q = 0; q < 4; q++) { const j = Hi[a + ((i * 7 + k + q * 5) % n)]; if (j === i || !On[j] || PREY[Ty[j]]) continue; const dx = x - Px[j], dy = y - Py[j], dd = dx * dx + dy * dy, m = Sz[i] + Sz[j]; if (dd < m * m) { const f2 = .3 / (sqrt(dd) + .5); vx += dx * f2; vy += dy * f2; } } }
       }
-      const m = hypot(vx, vy); if (m > 3.4) { vx *= 3.4 / m; vy *= 3.4 / m; }
-      const nx = x + vx, ny = y + vy; let tt = this.tile(nx, y); if (!solid(tt)) x = nx; else { vx *= -.3; if (tt === FILM) this.chew(nx, y, D.dmg || 0, i); else if (t === M.rod) this.an[i] += 2; }
-      tt = this.tile(x, ny); if (!solid(tt)) y = ny; else { vy *= -.3; if (tt === FILM) this.chew(x, ny, D.dmg || 0, i); else if (t === M.rod) this.an[i] -= 2; }
-      if (solid(this.tile(x, y))) { x += r.r(-3, 3); y += r.r(-3, 3); }
-      this.x[i] = clamp(x, 8, WW - 8); this.y[i] = clamp(y, 8, WH - 8); this.vx[i] = vx; this.vy[i] = vy; if (t !== M.rod && !held && !far(i)) this.touch(i, D.dmg, t === M.clost ? 45 : 60);
+      if (vx * vx + vy * vy > 11) { const m = hypot(vx, vy); if (m > 3.4) { vx *= 3.4 / m; vy *= 3.4 / m; } } // 3.4 squared is 11.56: slow bodies need no root
+      const nx = x + vx, ny = y + vy; let tt = this.tile(nx, y), free = true; if (!solid(tt)) x = nx; else { free = false; vx *= -.3; if (tt === FILM) this.chew(nx, y, D.dmg || 0, i); else if (t === M.rod) An[i] += 2; }
+      tt = this.tile(x, ny); if (!solid(tt)) y = ny; else { free = false; vy *= -.3; if (tt === FILM) this.chew(x, ny, D.dmg || 0, i); else if (t === M.rod) An[i] -= 2; }
+      if (!free && solid(this.tile(x, y))) { x += r.r(-3, 3); y += r.r(-3, 3); }
+      Px[i] = clamp(x, 8, WW - 8); Py[i] = clamp(y, 8, WH - 8); Vx[i] = vx; Vy[i] = vy; if (t !== M.rod && !held && !far(i)) this.touch(i, D.dmg, t === M.clost ? 45 : 60);
     }
   }
   // a charging ciliate, a feeding amoeba, a phage that finds a host

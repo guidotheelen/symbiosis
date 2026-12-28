@@ -60,6 +60,7 @@ A change stays when it gains 3% or more on the simulation or 5% or more on the p
 |---|---|---|---|
 | 1 Recorder (5a) | In: `__game.stat.report()`, src/stat.js; `--smoke` prints it with the time per picture including the GPU and what the display can do | First WebKit numbers, see below | Pixels same |
 | 2 Less garbage (3a) | In. Closures out of `organisms()`, a small `hypot()` in place of `Math.hypot`, colours as arrays (`R.fill`), no `Object.create` of the living simulation | Tick, 6,000 organisms: garbage 1,211 -> 124 KB, median 3.06 -> 2.30 ms, p99 6.45 -> 5.28 (load 23-33). Full stacks: 1,733 -> 472 KB, 2.33 -> 1.93 ms (load 33-39). Picture: garbage 702 -> 427 KB and 1,035 -> 544 KB, script -3 to -10% (load 15-19), GPU time unchanged within its noise | State and pixels same, `hypot.mjs` 48.6 million pairs same |
+| 3 Faster `organisms()` (3b) | Regrouping dropped, other work in. Slots sorted by type and place would save at most 0.14 of 1.39 ms, and slot order decides the random draws. In: local names for the arrays, no third look at a tile both moves already found free, no root for slow bodies | Tick against item 2, 6,000 organisms: median 1.29 -> 1.20 ms, p99 1.96 -> 1.93. Full stacks: 1.55 -> 1.50 ms, p99 2.22 -> 2.38 (load 18-24) | State same |
 
 ### First WebKit numbers (item 1, Mac app, M3 Pro, load 25, 4,000 organisms falling to 2,000)
 - The clock of WebKit has steps of 1 ms: means are good, percentiles of short times are not.
