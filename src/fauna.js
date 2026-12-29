@@ -1,13 +1,11 @@
 // ECOLOGY TEAM: the other animals. Species rows, behaviour and casts per stratum. The sim owns the arrays, this file owns what lives in ids 8 to 35; 36 to 63 are in fauna-micro.js.
 // Contract: docs/ROUND5.md. va = state, vb = progress 0..1, vc = link or index, hx,hy = second body point, stun = tick until which it stands still.
 // No imports from data.js or sim.js (data.js builds its tables from FAUNA), no state in this module, no Math.random: only sim.r.
-import { MICRO, micro } from './fauna-micro.js'; import { hypot } from './px.js';
+import { MICRO, micro, row } from './fauna-micro.js'; import { hypot, clamp } from './px.js';
 import { TW, TH, T, WW, WH, W, SOFT, DET, FILM, MAT, solid } from './gen.js';
-const { max, min, sin, cos, sqrt, abs, PI, atan2, floor } = Math, TAU = PI * 2, FW = TW >> 1, FH = TH >> 1, FN = FW * FH, TOP = 84, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const { max, min, sin, cos, sqrt, abs, PI, atan2, floor } = Math, TAU = PI * 2, FW = TW >> 1, FH = TH >> 1, FN = FW * FH, TOP = 84;
 const ROD = 0, CLOST = 1, PHAGE = 2, CILIATE = 3, AMOEBA = 4, CYST = 5, SEG = 6, TITAN = 7;
-export const A = { pyroc: 8, folli: 9, beggi: 10, pyrod: 11, vampi: 12, asgard: 13, volvox: 14, spiros: 15, vorti: 16, lacry: 17, dicki: 18, foram: 19, kino: 20, dinop: 21, nocti: 22, gromia: 23, noose: 24, elegans: 25, dicty: 26, folsom: 27, strepto: 28, physar: 29, philod: 30, milnes: 31, hydra: 32, mite: 33, elysia: 34, eugle: 35, ...Object.fromEntries(MICRO.map((q, i) => [q.key, 36 + i])) };
 // hp, r hit radius, sp speed, dmg per bite, bio and e food value, burst = phages when it bursts (0: phages cannot infect it)
-const row = (key, n, role, hp, r, sp, dmg, bio, e, o, does, fact) => ({ key, n, [role]: 1, role, hp, r, sp, dmg, bio, e, burst: 0, does, fact, ...o });
 // Who eats whom: only pairs that hold up in docs/FACTS6.md and that meet in a stratum. The rows 36 and up carry their own list.
 const EATS = { folli: ['rod', 'clost', 'vampi', 'chrom'], vampi: ['chrom'], spiros: ['rod'], vorti: ['rod', 'clost'], lacry: ['param', 'eugle'], foram: ['rod'], kino: ['rod'], nocti: ['rod', 'eugle'], gromia: ['rod', 'beggi'], noose: ['elegans'], dicty: ['rod'], elegans: ['rod'], physar: ['rod'], philod: ['rod'], milnes: ['elegans', 'philod', 'eugle'], hydra: ['elegans', 'copep'] };
 export const FAUNA = [
@@ -40,21 +38,22 @@ export const FAUNA = [
   row('elysia', 'Elysia chlorotica', 'helps', 400, 22, .14, 0, 40, 40, { rare: 1, still: 1 }, 'Spreads in the light. Beside it your cells heal.', 'A slug that eats algae and keeps their chloroplasts working for months.'),
   row('eugle', 'Euglena gracilis', 'prey', 5, 4.5, .4, 0, 3.4, 5, { burst: 3 }, 'Gathers in the light and corkscrews away from your shadow.', 'In the light it feeds like a plant. In the dark it soaks up food through its skin.'),
 ].map(q => EATS[q.key] ? { ...q, eats: EATS[q.key] } : q).concat(MICRO);
+export const A = Object.fromEntries(FAUNA.map((q, i) => [q.key, TITAN + 1 + i])); // key -> id
 // Who lives where. n0 groups at the start, n group size, max alive, w weight of later arrivals, from = seconds before a later arrival, far = px from the start.
 // by = the first group lives in sight of the start. hab = the shelter it likes (sim.w.habs). prey = it only comes where there is food for it.
 const c = (key, n0, n, mx, w = 1, from = 0, o = {}) => ({ t: A[key], n0, n, max: mx, w, from, ...o });
 export const CAST = [
-  [c('pyroc', 5, [8, 12], 55, 1.1, 0, { by: 1 }), c('folli', 5, [1, 3], 12, .4, 0, { at: 'wall' }), c('beggi', 5, [6, 9], 60, .6), c('pyrod', 3, [5, 7], 28, .4, 30, { far: 230 }), c('vampi', 0, [2, 4], 16, 1.6, 55), c('chrom', 4, [7, 11], 48, .9, 0, { hab: 'veil', by: 1 }), c('magneto', 4, [8, 12], 44, 1.6, 0, { by: 1 }), c('tubew', 6, [1, 3], 14, .3, 0, { at: 'wall', hab: 'veil', by: 1 }), c('asgard', 1, [1, 1], 1, 0, 0, { y: [.3, .8] })],
-  [c('volvox', 5, [1, 1], 9, .5), c('spiros', 4, [2, 4], 20, .6), c('vorti', 5, [3, 4], 22, .4, 0, { at: 'wall' }), c('lacry', 5, [1, 2], 10, 1.3, 30, { far: 200 }), c('eugle', 4, [5, 8], 36, .8), c('beggi', 2, [5, 8], 24, .3), c('vampi', 0, [3, 5], 18, .8, 40), c('param', 6, [2, 4], 22, 1.2, 0, { by: 1 }), c('didin', 3, [1, 1], 6, .5, 0, { prey: 1 }), c('peran', 4, [1, 2], 9, .5, 0, { hab: 'net', by: 1 }), c('bacill', 4, [1, 1], 6, .3, 0, { hab: 'net', far: 130 }), c('synura', 4, [1, 2], 12, .5), c('nostoc', 4, [1, 2], 9, .2, 0, { at: 'wall', hab: 'net' }), c('chrom', 2, [6, 9], 20, .4), c('dicki', 1, [1, 1], 1, 0, 0, { y: [.3, .85] })],
-  [c('foram', 6, [1, 2], 11, .9, 20, { far: 170 }), c('kino', 4, [2, 2], 11, 1, 25, { far: 200 }), c('dinop', 3, [1, 2], 6, .9, 30, { far: 200 }), c('nocti', 6, [2, 4], 24, .8, 0, { by: 1 }), c('beggi', 2, [6, 9], 24, .2), c('helio', 4, [1, 1], 6, .5, 20, { far: 180, hab: 'shell' }), c('dilep', 3, [1, 1], 5, .6, 25, { far: 220 }), c('coleps', 3, [4, 6], 26, .7, 25, { far: 180, hab: 'floc' }), c('gastro', 13, [2, 3], 46, 2.4, 0, { hab: 'floc', by: 1 }), c('kentro', 5, [1, 2], 9, .4, 0, { by: 1 }), c('copep', 2, [1, 1], 3, .4, 20, { far: 160 }), c('bryo', 4, [1, 2], 8, .2, 0, { at: 'wall' }), c('gromia', 1, [1, 1], 1, 0, 0, { y: [.35, .85] })],
-  [c('noose', 11, [1, 3], 26, .9, 0, { at: 'wall', far: 130 }), c('elegans', 5, [2, 3], 16, .9, 0, { by: 1 }), c('dicty', 5, [10, 14], 110, 1.4, 20, { far: 170 }), c('folsom', 4, [1, 1], 7, .6), c('strepto', 5, [1, 1], 11, .2, 0, { at: 'wall' }), c('mite', 2, [1, 1], 3, .3), c('kino', 2, [2, 3], 10, .9, 60, { far: 200 }), c('foram', 2, [1, 1], 6, .5, 60, { far: 200 }), c('blepha', 5, [4, 6], 34, 1.1, 20, { far: 170, hab: 'floc' }), c('vampy', 3, [1, 1], 5, .5, 20, { far: 150, hab: 'grain' }), c('coleps', 2, [4, 6], 16, .5, 40, { far: 180, hab: 'floc' }), c('aeolo', 5, [2, 5], 26, .9, 0, { by: 1 }), c('plana', 4, [1, 1], 8, .5), c('diffl', 5, [1, 2], 10, .4, 0, { hab: 'grain' }), c('nostoc', 4, [1, 2], 8, .2, 0, { at: 'wall', hab: 'grain', by: 1 }), c('physar', 1, [1, 1], 1, 0, 0, { y: [.45, .85] })],
-  [c('philod', 5, [1, 2], 17, 1.7, 20, { far: 200 }), c('milnes', 4, [1, 2], 10, 1.3, 30, { far: 230 }), c('hydra', 7, [1, 2], 18, .9, 0, { at: 'wall', far: 170 }), c('mite', 3, [1, 1], 5, .5, 0, { by: 1 }), c('eugle', 3, [6, 9], 34, .7), c('vorti', 2, [3, 4], 12, .3, 0, { at: 'wall' }), c('folsom', 1, [1, 1], 3, .3), c('elegans', 2, [1, 3], 8, .4), c('nocti', 2, [2, 3], 8, .2), c('lacry', 2, [1, 2], 7, .6, 60, { far: 200 }), c('strepto', 1, [1, 1], 4, .1, 0, { at: 'wall' }), c('param', 5, [2, 4], 20, 1, 0, { by: 1 }), c('stentor', 5, [1, 2], 11, .3, 0, { at: 'wall', hab: 'moss', by: 1 }), c('closte', 4, [1, 2], 8, .4, 0, { hab: 'moss' }), c('collo', 5, [1, 2], 10, .5, 0, { at: 'wall', far: 150, hab: 'moss' }), c('suct', 4, [1, 2], 10, .5, 0, { at: 'wall', far: 150, hab: 'moss' }), c('actino', 4, [1, 2], 8, .8, 20, { far: 180 }), c('bursa', 2, [1, 1], 4, .6, 25, { far: 220 }), c('wmite', 3, [1, 1], 4, .4), c('copep', 2, [1, 1], 3, .4, 20, { far: 160 }), c('synura', 3, [1, 1], 8, .4), c('elysia', 1, [1, 1], 1, 0, 0, { y: [.3, .8] })],
+  [c('pyroc', 5, [8, 12], 55, 1.1, 0, { by: 1 }), c('folli', 5, [1, 3], 12, .4, 0, { at: 'wall' }), c('beggi', 5, [6, 9], 60, .6), c('pyrod', 3, [5, 7], 28, .4, 30, { far: 230 }), c('vampi', 0, [2, 4], 16, 1.6, 55), c('chrom', 4, [7, 11], 48, .9, 0, { hab: 'veil', by: 1 }), c('magneto', 4, [8, 12], 44, 1.6, 0, { by: 1 }), c('tubew', 6, [1, 3], 14, .3, 0, { at: 'wall', hab: 'veil', by: 1 }), c('asgard', 1, [1, 1], 1, 0, 0, { y: [.3, .8] }), c('thiom', 4, [1, 1], 8, .3, 0, { at: 'wall', hab: 'veil', by: 1 })],
+  [c('volvox', 5, [1, 1], 9, .5), c('spiros', 4, [2, 4], 20, .6), c('vorti', 5, [3, 4], 22, .4, 0, { at: 'wall' }), c('lacry', 5, [1, 2], 10, 1.3, 30, { far: 200 }), c('eugle', 4, [5, 8], 36, .8), c('beggi', 2, [5, 8], 24, .3), c('vampi', 0, [3, 5], 18, .8, 40), c('param', 6, [2, 4], 22, 1.2, 0, { by: 1 }), c('didin', 3, [1, 1], 6, .5, 0, { prey: 1 }), c('peran', 4, [1, 2], 9, .5, 0, { hab: 'net', by: 1 }), c('bacill', 4, [1, 1], 6, .3, 0, { hab: 'net', far: 130 }), c('synura', 4, [1, 2], 12, .5), c('nostoc', 4, [1, 2], 9, .2, 0, { at: 'wall', hab: 'net' }), c('chrom', 2, [6, 9], 20, .4), c('dicki', 1, [1, 1], 1, 0, 0, { y: [.3, .85] }), c('mesod', 5, [2, 3], 18, .9, 0, { by: 1 }), c('nibbl', 2, [2, 3], 12, .5, 35, { far: 200 }), c('halte', 2, [1, 2], 8, .3), c('thiom', 2, [1, 1], 5, .2, 0, { at: 'wall' })],
+  [c('foram', 6, [1, 2], 11, .9, 20, { far: 170 }), c('kino', 4, [2, 2], 11, 1, 25, { far: 200 }), c('dinop', 3, [1, 2], 6, .9, 30, { far: 200 }), c('nocti', 6, [2, 4], 24, .8, 0, { by: 1 }), c('beggi', 2, [6, 9], 24, .2), c('helio', 4, [1, 1], 6, .5, 20, { far: 180, hab: 'shell' }), c('dilep', 3, [1, 1], 5, .6, 25, { far: 220 }), c('coleps', 3, [4, 6], 26, .7, 25, { far: 180, hab: 'floc' }), c('gastro', 13, [2, 3], 46, 2.4, 0, { hab: 'floc', by: 1 }), c('kentro', 5, [1, 2], 9, .4, 0, { by: 1 }), c('copep', 2, [1, 1], 3, .4, 20, { far: 160 }), c('bryo', 4, [1, 2], 8, .2, 0, { at: 'wall' }), c('gromia', 1, [1, 1], 1, 0, 0, { y: [.35, .85] }), c('mavir', 4, [3, 4], 18, .6, 0, { by: 1 }), c('mesod', 3, [2, 3], 14, .6), c('nibbl', 3, [2, 4], 16, .7, 25, { far: 200 }), c('eryth', 3, [1, 1], 6, .4, 0, { by: 1 })],
+  [c('noose', 11, [1, 3], 26, .9, 0, { at: 'wall', far: 130 }), c('elegans', 5, [2, 3], 16, .9, 0, { by: 1 }), c('dicty', 5, [10, 14], 110, 1.4, 20, { far: 170 }), c('folsom', 4, [1, 1], 7, .6), c('strepto', 5, [1, 1], 11, .2, 0, { at: 'wall' }), c('mite', 2, [1, 1], 3, .3), c('kino', 2, [2, 3], 10, .9, 60, { far: 200 }), c('foram', 2, [1, 1], 6, .5, 60, { far: 200 }), c('blepha', 5, [4, 6], 34, 1.1, 20, { far: 170, hab: 'floc' }), c('vampy', 3, [1, 1], 5, .5, 20, { far: 150, hab: 'grain' }), c('coleps', 2, [4, 6], 16, .5, 40, { far: 180, hab: 'floc' }), c('aeolo', 5, [2, 5], 26, .9, 0, { by: 1 }), c('plana', 4, [1, 1], 8, .5), c('diffl', 5, [1, 2], 10, .4, 0, { hab: 'grain' }), c('nostoc', 4, [1, 2], 8, .2, 0, { at: 'wall', hab: 'grain', by: 1 }), c('physar', 1, [1, 1], 1, 0, 0, { y: [.45, .85] }), c('myxo', 3, [7, 9], 40, .8, 20, { far: 180 }), c('pseud', 5, [4, 6], 32, .7)],
+  [c('philod', 5, [1, 2], 17, 1.7, 20, { far: 200 }), c('milnes', 4, [1, 2], 10, 1.3, 30, { far: 230 }), c('hydra', 7, [1, 2], 18, .9, 0, { at: 'wall', far: 170 }), c('mite', 3, [1, 1], 5, .5, 0, { by: 1 }), c('eugle', 3, [6, 9], 34, .7), c('vorti', 2, [3, 4], 12, .3, 0, { at: 'wall' }), c('folsom', 1, [1, 1], 3, .3), c('elegans', 2, [1, 3], 8, .4), c('nocti', 2, [2, 3], 8, .2), c('lacry', 2, [1, 2], 7, .6, 60, { far: 200 }), c('strepto', 1, [1, 1], 4, .1, 0, { at: 'wall' }), c('param', 5, [2, 4], 20, 1, 0, { by: 1 }), c('stentor', 5, [1, 2], 11, .3, 0, { at: 'wall', hab: 'moss', by: 1 }), c('closte', 4, [1, 2], 8, .4, 0, { hab: 'moss' }), c('collo', 5, [1, 2], 10, .5, 0, { at: 'wall', far: 150, hab: 'moss' }), c('suct', 4, [1, 2], 10, .5, 0, { at: 'wall', far: 150, hab: 'moss' }), c('actino', 4, [1, 2], 8, .8, 20, { far: 180 }), c('bursa', 2, [1, 1], 4, .6, 25, { far: 220 }), c('wmite', 3, [1, 1], 4, .4), c('copep', 2, [1, 1], 3, .4, 20, { far: 160 }), c('synura', 3, [1, 1], 8, .4), c('elysia', 1, [1, 1], 1, 0, 0, { y: [.3, .8] }), c('halte', 4, [2, 2], 14, .6, 0, { by: 1 }), c('pseud', 3, [4, 6], 20, .4), c('mavir', 3, [3, 4], 16, .5)],
 ];
 
 // ---- shared tools ------------------------------------------------------------
 const small = t => t === CLOST || t === PHAGE || t === A.vampi, food = t => t === ROD || small(t) || t === A.pyroc || t === A.eugle || t === A.dicty || t === A.chrom;
 // Animals hurt each other in proportion: the sim makes threats tougher per stratum, and helpers must keep up.
-const tough = (s, j) => { const t = s.ty[j]; return s.maxHp(t) / (t > 7 ? FAUNA[t - 8].hp : [2, 6, 2, 36, 130, 170, 1, 1][t]); };
+const tough = (s, j) => { const t = s.ty[j]; return s.maxHp(t) / s.rows[t].hp; };
 const isBoss = t => t === SEG || t === TITAN, still = t => t > 7 ? !!FAUNA[t - 8].still : t === CYST, rare = t => t > 7 && !!FAUNA[t - 8].rare;
 const foeType = t => (t > ROD && t < CYST) || (t > 7 && !!FAUNA[t - 8].threat);
 const dig = t => t === SOFT || t === DET || t === MAT;
@@ -98,7 +97,7 @@ const GRAZER = new Set([A.param, A.peran, A.gastro, A.aeolo, A.diffl, A.blepha])
 // Swallow small things at a mouth. Returns how many.
 function gulp(s, i, x, y, r, ok = food) { let n = 0; s.near(x, y, r, j => { if (j === i || !ok(s.ty[j]) || s.sz[j] > 7) return; if (swallow(s, i, j)) n++; }); return n; }
 function stun(s, x, y, r, t) { s.near(x, y, r, j => { if (foeType(s.ty[j])) s.stun[j] = s.tick + t; }); }
-function lamp(s, x, y, r) { const o = s.fi(x, y); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const q = o + b * FW + a; if (q >= 0 && q < FN && a * a + b * b <= r * r) s.lum[q] = 1; } }
+export function lamp(s, x, y, r) { const o = s.fi(x, y); for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) { const q = o + b * FW + a; if (q >= 0 && q < FN && a * a + b * b <= r * r) s.lum[q] = 1; } }
 const calm = (s, i, st, t) => { s.va[i] = st; s.vb[i] = 0; s.tm[i] = t; };
 // A soft heavy body pushes your cells out of its way.
 function shove(s, i, R, k = .25) { for (const o of s.s.cells) { const dx = o.x - s.x[i], dy = o.y - s.y[i], d = hypot(dx, dy) || 1, g = R + o.r - d; if (g > 0) { o.vx += dx / d * min(1.2, g * k); o.vy += dy / d * min(1.2, g * k); } } }
@@ -117,6 +116,10 @@ const linked = (s, i) => { const j = s.vc[i]; return j >= 0 && !!s.on[j] && s.ty
 const link = (s, i, j) => { s.vc[i] = j; s.vb[i] = j >= 0 ? s.gen[j] : 0; };
 const wander = (s, i, every, sp, k = .06) => { if ((s.tick + i) % every === 0) s.an[i] += s.r.r(-1.1, 1.1); steer(s, i, cos(s.an[i]), sin(s.an[i]), sp, k); };
 const face = (s, i) => { if (abs(s.vx[i]) + abs(s.vy[i]) > .05) s.an[i] = atan2(s.vy[i], s.vx[i]); };
+
+// Hungry slime mould amoebae look for each other, and two that touch become one. Outside STEP, because a closure in there costs every animal in every tick.
+function flock(s, i, x, y) { let n = 0, cx = 0, cy = 0; s.near(x, y, 120, j => { if (s.ty[j] !== A.dicty || j === i) return; const w = s.sz[j] > 7.5 ? 9 : 1; n += w; cx += (s.x[j] - x) * w; cy += (s.y[j] - y) * w; }); if (n > 3) { s.va[i] = 1; s.hx[i] = cx / n; s.hy[i] = cy / n; } else s.va[i] = 0; }
+function merge(s, i, x, y, R) { s.near(x, y, 1, j => { if (j === i || s.ty[j] !== A.dicty || s.sz[j] > R || (s.sz[j] === R && j < i) || s.va[j] === 0) return; s.sz[i] = min(15, sqrt(R * R + s.sz[j] * s.sz[j] * .9)); s.hp[i] += s.hp[j] * 1.2; s.remove(j); if (R <= 7.5 && s.sz[i] > 7.5) { say(s, 'f_merge', i); s.va[i] = 2; } return false; }); }
 
 // ---- behaviour: one function per species --------------------------------------
 const STEP = {
@@ -274,10 +277,10 @@ const STEP = {
     if (R > 7.5) { s.va[i] = 2; trail(s, i); if (o) { G.x = N.x; G.y = N.y; } if (o || G.f < 150) steer(s, i, G.x, G.y, D.sp * 1.25, .06); else wander(s, i, 80, .3); mv(s, i, min(5, R * .5)); if (!s.on[i]) return; s.an[i] = turn(s.an[i], atan2(s.vy[i], s.vx[i]), .08); if (o && N.d < R) { if (rammed(s, i)) return; if (bite(s, i, o, D.dmg + R * .45, 55)) { s.vx[i] -= N.x * .05; s.vy[i] -= N.y * .05; } } }
     else {
       if (o && N.d < 4 && rammed(s, i, 2)) return;
-      if ((k + i) % 16 === 0) { if (gulp(s, i, x, y, 4, t => t === ROD)) s.tm[i] = 500; if (s.tm[i] <= 0) { let n = 0, cx = 0, cy = 0; s.near(x, y, 120, (j, dx, dy) => { if (j !== i && s.ty[j] === A.dicty) { const w = s.sz[j] > 7.5 ? 9 : 1; n += w; cx += dx * w; cy += dy * w; } }); if (n > 3) { s.va[i] = 1; s.hx[i] = cx / n; s.hy[i] = cy / n; } else s.va[i] = 0; } else s.va[i] = 0; }
+      if ((k + i) % 16 === 0) { if (gulp(s, i, x, y, 4, t => t === ROD)) s.tm[i] = 500; if (s.tm[i] <= 0) flock(s, i, x, y); else s.va[i] = 0; }
       if (s.va[i] === 1) { const w = sin(k * .05) * .5; steer(s, i, s.hx[i] - s.hy[i] * w, s.hy[i] + s.hx[i] * w, .75, .1); } else wander(s, i, 50, D.sp * .6); mv(s, i); if (!s.on[i]) return; face(s, i);
     }
-    if (s.va[i] > 0 && (k + i) % 6 === 0 && R < 14) s.near(x, y, 1, j => { if (j === i || s.ty[j] !== A.dicty || s.sz[j] > R || (s.sz[j] === R && j < i) || s.va[j] === 0) return; s.sz[i] = min(15, sqrt(R * R + s.sz[j] * s.sz[j] * .9)); s.hp[i] += s.hp[j] * 1.2; s.remove(j); if (R <= 7.5 && s.sz[i] > 7.5) { say(s, 'f_merge', i); s.va[i] = 2; } return false; });
+    if (s.va[i] > 0 && (k + i) % 6 === 0 && R < 14) merge(s, i, x, y, R);
   },
   [A.folsom](s, i, k, D) {
     const x = s.x[i], y = s.y[i], st = s.va[i], o = cell(s, x, y, 26), ground = s.sol(x, y + 9); if (o && N.d < 8 && rammed(s, i) && !s.on[i]) return;
@@ -287,7 +290,7 @@ const STEP = {
     } else if (st === 1) { s.vb[i] = 1 - s.tm[i] / 30; if (s.tm[i] <= 0) { calm(s, i, 2, 90); s.vx[i] = s.hy[i] * 2.1; s.vy[i] = -3.1; s.an[i] = s.hy[i] > 0 ? 0 : PI; say(s, 'f_leap', i); } }
     else {
       const v = s.vy[i]; s.vy[i] += .06; const stop = mv(s, i, 4); if (!s.on[i]) return; if (stop && v < 0 && s.tm[i] > 0) return; if (!stop && s.tm[i] > 0) return;
-      calm(s, i, 0, 160); s.vx[i] = 0; say(s, 'f_land', i); s.fx('land', s.x[i], s.y[i] + 8); stun(s, x, y, 64, 70); s.near(x, y, 50, (j, dx, dy) => { const t = s.ty[j]; if (j !== i && !isBoss(t) && !still(t)) { const q = hypot(dx, dy) || 1; s.vx[j] += dx / q * 2.4; s.vy[j] += dy / q * 2.4; } });
+      calm(s, i, 0, 160); s.vx[i] = 0; say(s, 'f_land', i); s.fx('land', s.x[i], s.y[i] + 8, 64); stun(s, x, y, 64, 70); s.near(x, y, 50, (j, dx, dy) => { const t = s.ty[j]; if (j !== i && !isBoss(t) && !still(t)) { const q = hypot(dx, dy) || 1; s.vx[j] += dx / q * 2.4; s.vy[j] += dy / q * 2.4; } });
       if (s.vc[i] === 1 && s.cnt[A.strepto] < 18 && s.sol(s.x[i], s.y[i] + 10)) { s.vc[i] = -1; let q = 0; while (q < 9 && !s.sol(s.x[i], s.y[i] + q + 2)) q++; make(s, A.strepto, s.x[i], s.y[i] + q, -PI / 2); }
     }
   },
@@ -354,8 +357,9 @@ function way(s, i) {
   for (let n = 0; n < 500 && F[c] > 1; n++) { let b = F[c], to = c; for (const q of [1, -1, FW, -FW]) if (c + q >= 0 && c + q < FN && F[c + q] < b) { b = F[c + q]; to = c + q; } if (to === c) break; c = to; P.push({ x: (c % FW) * 8 + 4, y: floor(c / FW) * 8 + 4 }); } return P;
 }
 
+export const { guard, spare } = NEW; // called by sim: a phage at your membrane, the death of your nucleus
 // Large hunters keep apart, so a group reads as animals and not as one red wall. Distance in px between two of a kind.
-const SPACE = { [A.lacry]: 40, [A.foram]: 30, [A.kino]: 32, [A.dinop]: 26, [A.philod]: 40, [A.milnes]: 52, [A.dilep]: 46, [A.helio]: 60, [A.bursa]: 60, [A.copep]: 50, [A.vampy]: 24 };
+const SPACE = { [A.lacry]: 40, [A.foram]: 30, [A.kino]: 32, [A.dinop]: 26, [A.philod]: 40, [A.milnes]: 52, [A.dilep]: 46, [A.helio]: 60, [A.bursa]: 60, [A.copep]: 50, [A.vampy]: 24, [A.eryth]: 60 };
 function spread(s, i, R) { const t = s.ty[i], z = s.sz[i] * .8, c = cell(s, s.x[i], s.y[i], z); if (c && !dashed(s)) { const m = hypot(N.x, N.y) || 1, g = min(1.4, (z - N.d) * .2), x = s.x[i] - N.x / m * g, y = s.y[i] - N.y / m * g; if (!s.sol(x, y)) { s.x[i] = x; s.y[i] = y; } c.vx += N.x / m * g * .5; c.vy += N.y / m * g * .5; } s.near(s.x[i], s.y[i], R - s.sz[i], (j, dx, dy) => { if (j === i || (s.ty[j] !== t && !SPACE[s.ty[j]])) return; const d = hypot(dx, dy) || 1, q = min(1.6, (R - d) * .14), x = s.x[i] - (dx / d || (i & 1 ? 1 : -1)) * q, y = s.y[i] - dy / d * q; if (q > 0 && !s.sol(x, y)) { s.x[i] = x; s.y[i] = y; } }); }
 
 // ---- contract with the sim ------------------------------------------------------

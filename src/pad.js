@@ -19,7 +19,7 @@ function amount(p, q) {
 }
 
 export class Pads {
-  constructor(store) { this.store = store; this.cur = -1; this.base = {}; this.prev = {}; this.hits = {}; this.used = false; this.learn = null; this.clear(); }
+  constructor(store) { this.store = store; this.cur = -1; this.base = {}; this.prev = {}; this.hits = {}; this.learn = null; this.clear(); }
   clear() { this.on = this.far = false; this.x = this.y = this.mx = this.my = 0; this.down = {}; this.film = this.swap = this.ok = false; }
   // window.__pads: controllers the Mac app reads itself, because WebKit does not show them (mac/pads.swift).
   list() { try { return [...(navigator.getGamepads?.() || []), ...(globalThis.__pads || [])].filter(q => q && q.connected !== false && q.buttons.length >= 4 && q.axes.length >= 2); } catch { return []; } }
@@ -46,12 +46,12 @@ export class Pads {
       if (live) lives.push(p);
     }
     if (lives.length) {
-      const cur = this.pad, best = lives.reduce((a, q) => this.rank(q) > this.rank(a) ? q : a), mine = lives.some(q => q.index === this.cur); if (mine) this.curN = this.n;
+      const cur = L.find(q => q.index === this.cur), best = lives.reduce((a, q) => this.rank(q) > this.rank(a) ? q : a), mine = lives.some(q => q.index === this.cur); if (mine) this.curN = this.n;
       const idle = !cur || (!mine && this.n - (this.curN ?? -999) > 40); touched = mine;
       if (best.index !== this.cur && (idle || this.rank(best) > this.rank(cur)) && (!this.learn || !this.learn.i)) { this.cur = best.index; this.curN = this.n; this.prev = {}; touched = true; if (this.learn) this.begin(); }
     }
     if (!L.some(p => p.index === this.cur)) { const p = L.find(q => q.mapping === 'standard') || L[0]; this.lost = this.cur >= 0; this.curN = -999; this.cur = p ? p.index : -1; this.prev = {}; if (this.learn) this.learn = null; }
-    const p = this.pad; if (!p) { this.clear(); this.hits = {}; return touched; }
+    const p = L.find(q => q.index === this.cur); if (!p) { this.clear(); this.hits = {}; return touched; }
     if (this.learn) { this.capture(p); this.clear(); this.hits = {}; this.prev = null; return touched; }
     const m = this.map(p), val = k => (m[k] || []).reduce((n, q) => { const v = amount(p, q); return abs(v) > abs(n) ? v : n; }, 0), down = {}; for (const k of ACTIONS) down[k] = val(k) > .6; // a trigger can read halfway until its first touch
     let x = val('right'), y = val('down'); const raw = hypot(x, y); this.far = raw > .5; if (raw <= .22) { x = down.right2 - down.left2; y = down.down2 - down.up2; }

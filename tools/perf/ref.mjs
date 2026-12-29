@@ -8,13 +8,13 @@ const here = path.dirname(fileURLToPath(import.meta.url)), FILE = path.join(here
 const SCENES = []; for (let lv = 0; lv < 5; lv++) { for (const seed of [11, 42, 77]) SCENES.push({ k: 'bot', lv, seed, n: 4000 }); for (const seed of [3, 8]) SCENES.push({ k: 'swarm', lv, seed, n: 800 }); SCENES.push({ k: 'stack', lv, seed: 5 + lv, n: 900 }); }
 for (const [seed, start] of [[50, 'cnido'], [57, 'spiro'], [64, 'bdello'], [91, 'cnido']]) SCENES.push({ k: 'play', lv: 0, seed, start });
 const name = c => `${c.k} layer ${c.lv + 1} seed ${c.seed}`;
-// Scratch memory and the random stream are not state. The stream is checked by drawing from it at every checkpoint.
-const SKIP = new Set(['r', 'snd', 'fx', 'tmp', 'q', 'hq', 'nx', 'ny', 'st']);
+// Scratch memory, the random stream and the species table (texts included) are not state. The stream is checked by drawing from it at every checkpoint.
+const SKIP = new Set(['rows', 'r', 'snd', 'fx', 'tmp', 'q', 'hq', 'nx', 'ny', 'st']);
 function digest(s, keys) {
   const h = createHash('md5'), seen = new Map(), f = new Float64Array(1), fb = new Uint8Array(f.buffer), N = s.x.length;
   const num = v => { f[0] = v; h.update(fb); }, raw = (a, n = a.length) => h.update(new Uint8Array(a.buffer, a.byteOffset, n * a.BYTES_PER_ELEMENT));
   const walk = v => { if (typeof v === 'number') num(v); else if (v === null || typeof v !== 'object') { if (typeof v !== 'function') h.update(String(v) + ';'); } else if (seen.has(v)) h.update('#' + seen.get(v)); else { seen.set(v, seen.size); if (ArrayBuffer.isView(v)) raw(v); else if (Array.isArray(v)) { h.update('[' + v.length); for (const e of v) walk(e); } else if (v instanceof Set || v instanceof Map) { h.update('{' + v.size); for (const e of v) walk(e); } else for (const k of Object.keys(v).sort()) { if (typeof v[k] === 'function') continue; h.update(k + ':'); walk(v[k]); } } };
-  for (const k of keys) { const v = s[k]; h.update('.' + k); if (k === 'hi') raw(v, s.hs[s.hs.length - 1]); else if (ArrayBuffer.isView(v) && v.length === N) raw(v, s.n); else walk(v); } // organisms: only the slots in use, so the size of the arrays may change
+  for (const k of keys) { const v = s[k]; h.update('.' + k); if (k === 'hi') raw(v, s.hs[s.hs.length - 1]); else if (k === 'cnt') v.forEach((n, t) => { if (n) { num(t); num(n); } }); else if (ArrayBuffer.isView(v) && v.length === N) raw(v, s.n); else walk(v); } // organisms: only the slots in use, so the size of the arrays may change, and so may the number of species
   num(s.r()); return h.digest('hex').slice(0, 10);
 }
 if (!isMainThread) {

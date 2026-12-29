@@ -46,7 +46,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     func webViewWebContentProcessDidTerminate(_ w: WKWebView) { stayAwake(false); w.reload() }
     // --smoke <png>: self-test used by build.sh. Plays a bot for a while, prints stats, saves a snapshot, quits.
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {
-        pads.changed() // a new page knows no controllers yet
+        pads.resend()
         guard let out = smoke else { return }
         let js = """
         await new Promise(r=>setTimeout(r,1500)); const g=window.__game; if(!g) return 'NO GAME'; let raf=0; (function f(){raf++;requestAnimationFrame(f)})(); await new Promise(r=>setTimeout(r,1000));

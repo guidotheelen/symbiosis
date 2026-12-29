@@ -3,23 +3,22 @@ import * as D from './data.js';
 import { INK } from './view.js';
 const { SYM, SYN } = D;
 
-const { RX, POOL } = D, word = i => /\d/.test(POOL[i]) ? { O2: 'oxygen' }[POOL[i]] || POOL[i] : POOL[i].toLowerCase();
+const { RX, POOL, MAKERS } = D, word = i => /\d/.test(POOL[i]) ? { O2: 'oxygen' }[POOL[i]] || POOL[i] : POOL[i].toLowerCase();
 const PCOL = { su: INK.o, lt: INK.h, sug: INK.U, ox: INK.F, co: INK.g, en: INK.U };
-const MAKERS = ['sulfur', 'cyano', 'aerobe'], INNER = ['sug', 'ox', 'co', 'su', 'lt'];
+const INNER = ['sug', 'ox', 'co', 'su', 'lt'];
 export const OUT = { cnido: 'HARPOON', spiro: 'WHIP', vibrio: 'FLASH', kappa: 'TOXIN', rhizo: 'REPAIR', hypha: 'DIG', bdello: 'HUNTERS' };
 const clamp = v => Math.max(0, Math.min(1, v || 0));
 
 export class Flow {
   constructor(ui) { this.ui = ui; this.reset(); this.t = 0; }
   reset() { this.v = {}; this.food = 0; this.last = 0; this.rect = this.noteR = this.cure = null; this.left = false; }
-  // Once per simulation step. Uses sim.flux rates when Systems provides them, else a moving average of cell activity.
+  // Once per simulation step.
   tick(s) {
-    const act = {}; if (!s.flux) for (const c of s.s.cells) if (c.sym && c.act > 0) act[c.sym] = 1;
-    for (const k in RX) this.v[k] = s.flux ? s.flux[k]?.rate || 0 : (this.v[k] || 0) * .96 + (act[k] ? .04 : 0);
+    for (const k in RX) this.v[k] = s.flux[k]?.rate || 0;
     const d = s.run.total - this.last; this.last = s.run.total; this.food = Math.min(1, this.food * .97 + (d > 0 ? .3 : 0));
   }
   on(k) { return (k === 'food' ? this.food : this.v[k] || 0) > .1; }
-  lim(s, k) { return s.flux?.[k]?.lim || null; }
+  lim(s, k) { return s.flux[k]?.lim || null; }
   blink() { return (this.t >> 4) & 1; }
   // Orthogonal arrow. Lit paths are solid, unlit ones dotted; live ones carry pulses.
   path(pts, col, live, seed = 0, lit = true) {
@@ -38,7 +37,7 @@ export class Flow {
     R.draw('ui', 'sym_' + k, 0, x, y); if (n > 1) this.ui.text('x' + n, x + 8, y - 12, INK.g); if (pre) this.ui.ticks(x - 9, y - 9, 19, 19, this.blink() ? INK.H : INK.d);
   }
   count(s) { const n = {}; for (const c of s.s.cells) if (c.sym) n[c.sym] = (n[c.sym] || 0) + 1; return n; }
-  gauge(id, name, x, y, w, v, max, lit, wait) { const u = this.ui, R = u.R; u.text(name, x, y - 5, lit && !(wait && this.blink()) ? INK.h : INK.d); R.fill('ui', x, y + 4, w, 2, INK.s); R.fill('ui', x, y + 4, Math.round(w * clamp(v / max)), 2, PCOL[id]); }
+  gauge(id, name, x, y, w, v, max, lit, wait) { const u = this.ui; u.text(name, x, y - 5, lit && !(wait && this.blink()) ? INK.h : INK.d); u.bar(x, y + 4, w, v / max, PCOL[id], 2); }
 
   // ---- the large plate, used while choosing a card. pre = symbiont the card would add, syn = syntrophy it would add
   big(s, x, y, pre, syn) {
@@ -81,7 +80,7 @@ export class Flow {
     if (n.aerobe) { P([74, 8, 91, 8, 91, 12], INK.U, 'aerobe', 6); P([74, 31, 87, 31, 87, 27], INK.F, 'aerobe', 7); R.draw('ui', 'sym_aerobe', 0, o + 92, y + 20); P([101, 20, 115, 20], INK.U, 'aerobe', 8); P([97, 27, 97, 43, 74, 43], INK.g, 'aerobe', 9); }
   }
   // A mycorrhiza with nothing to dig is only idle, not hungry.
-  starved(s, k) { const f = s.flux?.[k]; return !!f && f.lim !== 'rock' && (f.starved ?? (f.n > 0 && (f.idle >= f.n || (f.lim === 'en' && f.rate < .05)))); }
+  starved(s, k) { const f = s.flux[k]; return !!f && f.lim !== 'rock' && f.starved; }
 
   // ---- one partner as a line: who feeds it, what it takes, what it makes, who eats that. n is the rest of the body. Draws only when `draw`; returns its width.
   chain(k, n, x, y, off, draw) {
@@ -92,14 +91,14 @@ export class Flow {
 
   // ---- what is wrong, and which partner would fix it. this.cure is that partner: the nearest one gets a marker.
   can(s, k) { return SYM[k].from <= s.run.level && !s.run.without?.sym?.includes(k); }
-  maker(s, n, i) { return i === 'ox' ? 'cyano' : i === 'co' ? 'aerobe' : i === 'sug' ? (this.can(s, 'cyano') && s.env?.lt > .05 ? 'cyano' : 'sulfur') : i === 'en' ? (n.aerobe || s.s.sug <= 3 ? 'sulfur' : 'aerobe') : null; }
+  maker(s, n, i) { return i === 'ox' ? 'cyano' : i === 'co' ? 'aerobe' : i === 'sug' ? (this.can(s, 'cyano') && s.env.lt > .05 ? 'cyano' : 'sulfur') : i === 'en' ? (n.aerobe || s.s.sug <= 3 ? 'sulfur' : 'aerobe') : null; }
   trouble(s, n) {
     const p = s.s, low = k => SYM[k].name.toLowerCase(), a = low('aerobe');
     if (p.burn) {
       if (!n.aerobe) return this.can(s, 'aerobe') ? { t: `Oxygen burns you. A ${a} would eat it.`, k: 'aerobe', c: INK.F } : { t: 'Oxygen burns you. Swim out of it.', c: INK.F };
-      const dry = s.flux?.aerobe?.lim === 'sug'; return { t: dry ? `Oxygen burns you. Your ${a} has no sugar.` : `Oxygen burns you. One more ${a} would help.`, k: dry ? this.maker(s, n, 'sug') : 'aerobe', c: INK.F };
+      const dry = s.flux.aerobe?.lim === 'sug'; return { t: dry ? `Oxygen burns you. Your ${a} has no sugar.` : `Oxygen burns you. One more ${a} would help.`, k: dry ? this.maker(s, n, 'sug') : 'aerobe', c: INK.F };
     }
-    const dry = Object.keys(OUT).find(k => n[k] && this.starved(s, k)), held = dry || MAKERS.find(k => n[k] && s.flux?.[k]?.lim && s.flux[k].rate < .05), wl = held && (s.flux[held].lim || 'en'); this.held = wl && wl === this.wl ? (this.held || 0) + 1 : 0; this.wl = wl; if (!wl || this.held < 90) return null;
+    const dry = Object.keys(OUT).find(k => n[k] && this.starved(s, k)), held = dry || MAKERS.find(k => n[k] && s.flux[k]?.lim && s.flux[k].rate < .05), wl = held && (s.flux[held].lim || 'en'); this.held = wl && wl === this.wl ? (this.held || 0) + 1 : 0; this.wl = wl; if (!wl || this.held < 90) return null;
     const m = this.maker(s, n, wl), ok = m && !n[m] && this.can(s, m); return { t: `${SYM[held].name} ${dry ? 'starves' : `waits for ${word(wl)}`}.${ok ? ` A ${low(m)} makes ${word(wl)}.` : wl === 'su' && s.run.level > 0 && s.run.level < 4 ? ' It wells up from below.' : wl === 'lt' && s.run.level ? ' It comes from above.' : ''}`, k: ok ? m : null, c: INK.g };
   }
   note(s, n, rx, x, y) { const q = this.trouble(s, n); this.cure = q?.k || null; this.noteR = null; this.noteQ = q && (s.s.burn || !this.ui.low) ? { ...q, burn: s.s.burn, x, y: y - 14, w: this.ui.width(q.t) + 8, h: 12 } : null; }
@@ -116,7 +115,7 @@ export class Flow {
     if (c.k === 'reserve') return 'Nothing new to gain here. The new cell stays empty.';
     if (c.type === 'mutation') return 'Changes the host. The new cell stays empty: room for a wild partner.';
     if (!r) return '';
-    if (c.type === 'copy' || c.type === 'evolve') { const a = s.tierInfo?.(c.k), b = s.tierInfo?.(c.k, 1); if (b?.next && b.tier === a.tier) return `Next step, ${b.next.name}: ${b.next.short || b.next.desc}`; }
+    if (c.type === 'copy' || c.type === 'evolve') { const a = s.tierInfo(c.k), b = s.tierInfo(c.k, 1); if (b?.next && b.tier === a.tier) return `Next step, ${b.next.name}: ${b.next.short || b.next.desc}`; }
     if (c.type === 'evolve') return 'This partner works harder. The new cell stays empty.';
     if (r.in.includes('lt') && s.st.id === 'vent') return 'Needs light. There is none here: idle until the next stratum.';
     const share = (a, b) => a.filter(i => INNER.includes(i) && b.includes(i)).map(word).join(' and '), feeds = own.filter(q => q !== c.k && share(r.out, RX[q]?.in || [])), fed = own.filter(q => q !== c.k && share(r.in, RX[q]?.out || []));

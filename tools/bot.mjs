@@ -2,16 +2,16 @@
 //   node tools/bot.mjs [runs=6] [starter] [pick=smart|random|nomaker] [from=0]   node tools/bot.mjs stress   node tools/bot.mjs replay
 // nomaker is the smart bot in a world without producers. It should win under 15%: if it does not, feeding has stopped mattering.
 // The bot sees what a player sees, decides 3 times a second, and reacts to a telegraph after about a quarter second.
-import { Sim, FW, FH, FN, TW, BAL } from '../src/sim.js'; import { M, MT, OWN, PREY, HELPS, THREAT, STILL, BOSSY, SY, SYN, SYM } from '../src/data.js'; import * as GEN from '../src/gen.js'; import { rng } from '../src/px.js';
+import { Sim, FW, FH, FN, TW, BAL } from '../src/sim.js'; import { M, MT, OWN, PREY, THREAT, BOSSY, SY, SYN, STRATA, MAKERS, ARMS as DEFENDERS } from '../src/data.js'; import * as GEN from '../src/gen.js'; import { rng } from '../src/px.js';
 const { hypot, sin, cos, sqrt, abs, min, max } = Math, LAG = 15, SEAL = GEN.SEAL ?? 11, BIND = GEN.BIND ?? 12, away = new Int32Array(FN), way = new Int32Array(FN), cost = new Uint8Array(FN), buckets = Array.from({ length: 8 }, () => []), FAR = 1e6;
-if (globalThis.process?.env?.BOT_BAL) { const o = JSON.parse(process.env.BOT_BAL); if (o.need) { const { STRATA } = await import('../src/data.js'); o.need.forEach((v, i) => STRATA[i].need = v); delete o.need; } Object.assign(BAL, o); }
+if (globalThis.process?.env?.BOT_BAL) { const o = JSON.parse(process.env.BOT_BAL); if (o.need) { o.need.forEach((v, i) => STRATA[i].need = v); delete o.need; } Object.assign(BAL, o); }
 // Paths for a body 4 tiles wide: soft ground costs digging time, roots cost a lot, rock and shell are closed.
 function survey(s) { const g = s.g; for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) { let c = 1; if (x && y) for (let j = -2; j < 2; j++) for (let i = -2; i < 2; i++) { const t = g[(y * 2 + j) * TW + x * 2 + i]; if (t === 1 || t === 7 || t === SEAL || t === BIND) { c = 0; j = 2; break; } if (t === 6) c = 7; else if ((t === 2 || t === 4) && c < 3) c = 3; } else c = 0; cost[y * FW + x] = c; } }
 const node = (s, o) => { const X = min(FW - 2, max(1, Math.round(o.x / 8))), Y = min(FH - 2, max(1, Math.round(o.y / 8))), c = Y * FW + X; if (cost[c]) return c; for (const R of [1, 2, 3]) for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const m = c + j * FW + i; if (m > 0 && m < FN && cost[m]) return m; } return c; };
 function field(s, out, o) { out.fill(FAR); const c0 = node(s, o); out[c0] = 0; for (const b of buckets) b.length = 0; buckets[0].push(c0); let left = 1; for (let d = 0; left > 0; d++) { const B = buckets[d & 7]; for (let k = 0; k < B.length; k++) { const c = B[k]; left--; if (out[c] !== d) continue; for (const q of [1, -1, FW, -FW]) { const m = c + q; if (m < 0 || m >= FN || !cost[m]) continue; const v = d + cost[m]; if (v < out[m]) { out[m] = v; buckets[v & 7].push(m); left++; } } } B.length = 0; } }
 // How far some animals reach beyond their body, and the helpers worth a detour (id: value).
 const REACH = { [M.lacry]: 80, [M.philod]: 70, [M.hydra]: 50, [M.foram]: 40, [M.milnes]: 30, [M.noose]: 16, [M.kino]: 24 }, WARM = { [M.asgard]: 5, [M.elysia]: 3 };
-const MAKER = ['sulfur', 'aerobe', 'cyano'], ARMS = ['cnido', 'spiro', 'vibrio', 'kappa', 'bdello', 'hypha'];
+const ARMS = [...DEFENDERS, 'hypha'];
 export function drive(s, st) {
   const p = s.s, I = s.in; if (st.sim !== s || st.lv !== s.run.level) { for (const k in st) delete st[k]; st.sim = s; st.lv = s.run.level; st.t = 0; st.r = rng(s.seed * 7 + s.run.level); st.bad = new Set(); } st.t++;
   const r = st.r, n = p.cells.length, body = 10 + sqrt(n) * 6; I.film = false; I.swap = false;
@@ -21,7 +21,7 @@ export function drive(s, st) {
     if (s.gate && (s.ready || s.forced)) g = s.exits.map(e => [e, at(e)]).sort((a, b) => a[1] - b[1])[0][0];
     else {
       const vac = !!s.vacant(), guests = p.cells.filter(c => c.sym).length, arms = p.cells.filter(c => ARMS.includes(c.sym)).length;
-      for (const o of s.wild) if (vac && !o.left && !st.bad.has(o) && ok(o)) { const feed = WATER[s.run.level].includes(o.k) && !p.cells.some(c => c.sym === o.k), v = (feed ? 12 : ARMS.includes(o.k) || arms > guests * .4 ? 9 : 5) / (60 + at(o)); if (at(o) < 520 && v > best) { best = v; g = o; } }
+      for (const o of s.wild) if (vac && !o.left && !st.bad.has(o) && ok(o)) { const feed = s.st.runs.includes(o.k) && !p.cells.some(c => c.sym === o.k), v = (feed ? 12 : ARMS.includes(o.k) || arms > guests * .4 ? 9 : 5) / (60 + at(o)); if (at(o) < 520 && v > best) { best = v; g = o; } }
       const bossy = s.boss, seek = bossy && s.boss.vul > 1 ? s.boss : null; if (seek) { g = seek; best = 9; }
       const see = 380; for (const m of s.morsels) if (abs(m.x - p.x) < see && abs(m.y - p.y) < see && ok(m)) { const v = (.5 + m.b) / (50 + at(m)); if (v > best) { best = v; g = m; } }
       for (let i = 0; i < s.n; i++) if (s.on[i] && (PREY[s.ty[i]] || s.ty[i] === M.cyst || (WARM[s.ty[i]] && !s.va[i]))) { const x = s.x[i], y = s.y[i]; if (abs(x - p.x) > see || abs(y - p.y) > see || y > s.tide - 70) continue; const d = at({ x, y }), v = (s.ty[i] === M.cyst ? n > 5 ? 5 : 0 : WARM[s.ty[i]] || (s.ty[i] >= OWN ? min(4, MT[s.ty[i]].bio * .5) : 1.1)) * (y < p.y ? 1.15 : 1) / (50 + d); if (d < 1600 && v > best) { best = v; g = { x, y }; } }
@@ -50,23 +50,22 @@ export function drive(s, st) {
   if (up && !(s.boss)) { ax *= .25; ay *= .25; } I.x = gx + ax; I.y = gy + ay; if ((small > 14 || big > 1) && p.en > p.store * .35 && r() < .06) I.dash = true;
   if (small > 9 && hpf < .7 && p.en > p.store * .6 && !s.trade) I.film = true;
   // ---- guests: swap a dormant one for a better offer
-  if (s.trade && !s.vacant() && s.trade.swap && !st.bad.has(s.trade)) { const out = s.trade.swap, F = s.flux[out]; if (F.idle > 0 && s.trade.k !== out && !(WATER[s.run.level].includes(out) && s.count(out) < 2)) { I.swap = true; I.x *= .2; I.y *= .2; } else st.bad.add(s.trade); }
+  if (s.trade && !s.vacant() && s.trade.swap && !st.bad.has(s.trade)) { const out = s.trade.swap, F = s.flux[out]; if (F.idle > 0 && s.trade.k !== out && !(s.st.runs.includes(out) && s.count(out) < 2)) { I.swap = true; I.x *= .2; I.y *= .2; } else st.bad.add(s.trade); }
   // ---- not getting anywhere: wriggle loose
   if (st.t % 60 === 0) { if (st.lx !== undefined && hypot(p.x - st.lx, p.y - st.ly) < 14 && !s.trade) { st.jig = 34; st.ja = r() * 6.28; if (st.g && s.wild.includes(st.g)) st.bad.add(st.g); } st.lx = p.x; st.ly = p.y; } if (st.jig > 0) { st.jig--; I.x = cos(st.ja + st.jig * .05); I.y = sin(st.ja + st.jig * .05); if (st.jig === 20) I.dash = true; }
 }
 // A sensible player: a producer that runs in this water first, about one producer to two defenders, then pairs and syntrophies.
-const WATER = [['sulfur'], ['cyano', 'aerobe'], ['cyano', 'aerobe'], ['cyano', 'aerobe'], ['cyano', 'aerobe']];
 export function choose(cs, s, r) {
-  const g = s.s.cells.filter(c => c.sym), mk = g.filter(c => MAKER.includes(c.sym)).length / (g.length || 1), hungry = s.s.low || s.s.en < s.s.store * .35, runs = g.some(c => MAKER.includes(c.sym) && !c.dorm && s.flux[c.sym].rate > .2), here = WATER[s.run.level];
+  const g = s.s.cells.filter(c => c.sym), mk = g.filter(c => MAKERS.includes(c.sym)).length / (g.length || 1), hungry = s.s.low || s.s.en < s.s.store * .35, runs = g.some(c => MAKERS.includes(c.sym) && !c.dorm && s.flux[c.sym].rate > .2), here = s.st.runs;
   const val = c => {
     let v = r() * 1.6; if (c.type === 'syntrophy') return v + 2.6; if (c.type === 'mutation') return v + ({ mut_ferment: s.has('aerobe') ? 1.5 : 2.4, mut_membrane: 2.2, mut_express: 2 }[c.id] || 1.6) + (s.vacant() ? 0 : .2);
-    const maker = MAKER.includes(c.k), F = s.flux[c.k]; v += c.type === 'evolve' ? 1.4 + min(3, s.count(c.k)) * .3 : 1.7;
+    const maker = MAKERS.includes(c.k), F = s.flux[c.k]; v += c.type === 'evolve' ? 1.4 + min(3, s.count(c.k)) * .3 : 1.7;
     if (maker) { v += hungry || mk < .28 ? 1.2 : mk > .42 ? -1 : 0; if (here.includes(c.k)) v += runs ? .2 : 1; if (s.count(c.k) >= (s.run.level ? 2 : 1) && !hungry) v -= 1; } else if (hungry) v -= .8;
     if (F.idle) v -= 1.5; for (const k in SYN) { const S = SYN[k]; if (!s.run.without?.syn.includes(k) && ((S.a === c.k && s.has(S.b)) || (S.b === c.k && s.has(S.a)))) v += s.has(c.k) ? .1 : .5; } return v; };
   return cs.map(c => [c, val(c)]).sort((a, b) => b[1] - a[1])[0][0];
 }
 export function play(seed, start, pick = 'smart') {
-  const s = new Sim(seed), r = rng(seed * 31 + 7), t0 = performance.now(), out = { seed, start, pick, rows: [], took: [], offered: [] }; s.s.cells[1].sym = start; s.addCell(null); if (pick === 'nomaker') s.run.without = { sym: [...MAKER], syn: ['loop', 'cable', 'lantern'] }; s.startLevel();
+  const s = new Sim(seed), r = rng(seed * 31 + 7), t0 = performance.now(), out = { seed, start, pick, rows: [], took: [], offered: [] }; s.s.cells[1].sym = start; s.addCell(null); if (pick === 'nomaker') s.run.without = { sym: [...MAKERS], syn: ['loop', 'cable', 'lantern'] }; s.startLevel();
   let st = {}, best = 0, foes = 0, peak = 0, starve = 0, h = 0, at = 0, late = 0; const close = () => { out.rows.push({ id: s.st.id, t: s.lt_ / 60, at: at / 60, peak, avg: late / max(1, s.lt_), cells: s.s.cells.length, starve: starve / s.lt_, forced: s.forced }); peak = starve = at = late = 0; };
   for (;;) {
     if (s.tick % 2 === 0) drive(s, st); const e = s.event?.k; s.step(); if (s.event?.k === 'epidemic' && e !== 'epidemic') h++; s.events.length = 0; peak = max(peak, s.alive); if (s.tick % 60 === 0) { for (const k of SY) best = max(best, s.tier[k]); foes = s.foes; } late += s.alive; if (s.s.en < s.s.store * .15) starve++; if (!at && s.ready) at = s.lt_;
@@ -87,7 +86,7 @@ export function report(L, full) {
 }
 if (globalThis.process?.argv[1]?.endsWith('bot.mjs')) {
   const [a = '6', b = '', pick = 'smart', from = '0'] = process.argv.slice(2), { Worker, isMainThread, parentPort, workerData } = await import('node:worker_threads');
-  if (!isMainThread) { for (const [seed, k] of workerData.jobs) parentPort.postMessage(play(seed, k, workerData.pick)); }
+  if (!isMainThread) parentPort.on('message', j => j ? parentPort.postMessage(play(...j, workerData.pick)) : parentPort.close()).postMessage(null); // ask for work, one run at a time
   else if (a === 'stress') {
     const s = new Sim(3); s.run.level = 3; for (const k of ['cnido', 'spiro', 'vibrio', 'kappa', 'bdello', 'aerobe', 'cyano', 'hypha']) for (let i = 0; i < 3; i++) s.addCell(k); s.startLevel(); s.god = true;
     for (const n of [1000, 2500, 4500, 6000, 6900]) { const t = []; for (let k = 0; k < 300; k++) { while (s.alive < n) { const p = s.r.pick(s.w.open), i = s.spawn(s.r.pick([1, 1, 1, 2, 3]), p.x * 4, p.y * 4); if (i < 0) break; } for (let i = 0; i < s.n; i++) s.hp[i] = 1e6; s.s.en = 50; const t0 = performance.now(); s.step(); t.push(performance.now() - t0); } t.sort((x, y) => x - y); console.log(`${s.alive} organisms: median ${t[150].toFixed(2)}ms p99 ${t[296].toFixed(2)}ms`); }
@@ -97,8 +96,8 @@ if (globalThis.process?.argv[1]?.endsWith('bot.mjs')) {
   } else if (a === 'replay') { const A = play(91, 'cnido'), B = play(91, 'cnido'), same = A.tick === B.tick && A.sum === B.sum; console.log(same ? `replay identical over ${A.tick} steps` : 'REPLAY DIFFERS'); process.exitCode = same ? 0 : 1; }
   else {
     const { cpus } = await import('node:os'), jobs = [], ks = b && b !== 'all' ? b.split(',') : ['cnido', 'spiro', 'bdello'], N = +a, W = min(N, +process.env.BOT_W || 8, max(1, cpus().length - 3)), L = []; for (let i = 0; i < N; i++) jobs.push([50 + (+from + i) * 7, ks[i % ks.length]]);
-    await Promise.all(Array.from({ length: W }, (_, w) => new Promise((ok, no) => { const W_ = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), workerData: { pick, jobs: jobs.filter((_, i) => i % W === w) } }); W_.on('message', m => L.push(m)).on('error', no).on('exit', ok); })));
-    if (N <= 12) for (const q of L.sort((x, y) => x.seed - y.seed)) console.log(`${q.seed} ${q.start} ${q.won ? 'WON' : q.stuck ? 'STUCK' : 'died'} ${q.rows.map(x => `${x.id} ${(x.t / 60).toFixed(1)}m/${x.cells}c`).join(', ')} ${q.won ? '' : 'by ' + q.by}${q.boss !== null ? ` boss ${(q.boss * 100).toFixed(0)}%` : ''} ${q.ms.toFixed(2)}ms`);
+    await Promise.all(Array.from({ length: W }, () => new Promise((ok, no) => { const w = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), workerData: { pick } }); w.on('message', m => { if (m) L.push(m); w.postMessage(jobs.shift() || null); }).on('error', no).on('exit', ok); })));
+    L.sort((x, y) => x.seed - y.seed); if (N <= 12) for (const q of L) console.log(`${q.seed} ${q.start} ${q.won ? 'WON' : q.stuck ? 'STUCK' : 'died'} ${q.rows.map(x => `${x.id} ${(x.t / 60).toFixed(1)}m/${x.cells}c`).join(', ')} ${q.won ? '' : 'by ' + q.by}${q.boss !== null ? ` boss ${(q.boss * 100).toFixed(0)}%` : ''} ${q.ms.toFixed(2)}ms`);
     console.log(report(L, N >= 40)); if (N >= 40) { const S = s => s.sort((a, b) => a - b)[s.length >> 1]; console.log('best tier per run 0..3: ' + [0, 1, 2, 3].map(t => L.filter(q => q.tier === t).length).join(' ') + '   third level in ' + L.filter(q => q.combo.length).length + ' runs   threats at the end of soil and leaf ' + S(L.map(q => q.foes))); } if (L.some(q => q.stuck)) process.exitCode = 1; if (process.env.BOT_JSON) (await import('node:fs')).writeFileSync(process.env.BOT_JSON, JSON.stringify(L));
   }
 }

@@ -1,8 +1,8 @@
-// ECOLOGY TEAM, round 6: species 36 to 63. Rows, and one behaviour each. Contract: docs/ROUND6.md. The tools come from fauna.js through micro(K), so the two files do not import each other.
+// ECOLOGY TEAM, round 6: species 36 to 63, and 64 to 71 from round 7. Rows, and one behaviour each. Contract: docs/ROUND6.md. The tools come from fauna.js through micro(K), so the two files do not import each other.
 // Like fauna.js: no state in this module (per level state lives in sim.fa), no Math.random, only sim.r. Meals go through sim.eat, which sets the gut.
-import { TW, TH, WW, WH, W, SOFT, DET, MAT, SULF, BONE } from './gen.js'; import { hypot } from './px.js';
-const { max, min, sin, cos, sqrt, abs, PI, atan2 } = Math, TAU = PI * 2, FW = TW >> 1, FN = FW * (TH >> 1), clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const row = (key, n, role, hp, r, sp, dmg, bio, e, o, does, fact) => ({ key, n, [role]: 1, role, hp, r, sp, dmg, bio, e, burst: 0, does, fact, ...o });
+import { TW, TH, W, SOFT, DET, MAT, SULF, BONE, FILM } from './gen.js'; import { hypot, clamp } from './px.js';
+const { max, min, sin, cos, sqrt, abs, PI, atan2 } = Math, TAU = PI * 2, FW = TW >> 1, FN = FW * (TH >> 1);
+export const row = (key, n, role, hp, r, sp, dmg, bio, e, o, does, fact) => ({ key, n, [role]: 1, role, hp, r, sp, dmg, bio, e, burst: 0, does, fact, ...o });
 export const MICRO = [
   row('chrom', 'Allochromatium vinosum', 'prey', 2, 3.5, .8, 0, 1.4, 2, { burst: 2 }, 'It turns back at the edge of the sulfide, or of the light.', 'It stores sulfur as bright grains inside its own cell.'),
   row('magneto', 'Magnetospirillum gryphiswaldense', 'helps', 3, 3, .8, 0, .6, 1, {}, 'The whole crowd swims the way to the nearest exit. Follow it.', 'A chain of magnetite crystals turns its whole body like a compass needle.'),
@@ -32,6 +32,15 @@ export const MICRO = [
   row('collo', 'Collotheca sp.', 'threat', 26, 9, 0, 11, 10, 9, { still: 1, eats: ['param', 'eugle', 'synura', 'rod', 'clost'] }, 'A flower that folds shut over what swims in. Lead your enemies through.', 'Its funnel folds shut over the catch.'),
   row('wmite', 'Arrenurus sp.', 'neutral', 60, 9, 1.1, 0, 9, 8, {}, 'Touch it and it tows you at double speed, where you steer.', 'Its young ride on insects and drink their blood.'),
   row('bryo', 'Plumatella sp.', 'helps', 60, 12, 0, 0, 7, 7, { still: 1, eats: ['rod'] }, 'It clears the water around it, phages too. Destroyed, it leaves seeds that grow again.', 'It leaves hard seeds behind that can lie dormant for years.'),
+  // round 7
+  row('myxo', 'Myxococcus xanthus', 'threat', 4, 4, .5, 4, 1.4, 2, { burst: 2, eats: ['rod', 'clost', 'chrom', 'pseud'] }, 'Hunts as a pack and kills by touch. Starving, the pack builds a mound of spores. Break it and take one.', 'About 100,000 starving cells crawl together to build one mound of spores.'),
+  row('mavir', 'Mavirus', 'helps', 3, 2.5, .35, 0, .3, .4, {}, 'Let it ride along. Each one stops one phage, and makes two more of itself.', 'A virus that attacks a giant virus, and so protects the host they share.'),
+  row('mesod', 'Mesodinium rubrum', 'prey', 8, 5, .4, 0, 3, 3, { eats: ['eugle'] }, 'Kill it while it is green: its stolen chloroplasts feed you sugar in light.', 'It steals the chloroplasts of the algae it eats and keeps them working.'),
+  row('pseud', 'Pseudomonas aeruginosa', 'neutral', 7, 3.5, .4, 3, 1.6, 2, { burst: 2 }, 'Leave it alone and it leaves you alone. Strike one and all its neighbours strike back.', 'It fires a poisoned spike, mostly back at the cell that stabbed it first.'),
+  row('nibbl', 'Nibblerid', 'threat', 7, 4, .85, 5, 1.8, 2.4, { burst: 2, eats: ['param', 'eugle', 'mesod'] }, 'Bites a piece out of anything larger than itself, darts off, and comes back.', 'It eats prey larger than itself by biting pieces off.'),
+  row('halte', 'Halteria sp.', 'helps', 12, 5, .5, 0, 2, 2, {}, 'It eats phages and nothing else, and it divides on them. Keep it near.', 'In the lab it grew on nothing but viruses, up to a million a day.'),
+  row('eryth', 'Erythropsidinium sp.', 'neutral', 40, 9, .22, 0, 6, 6, {}, 'Its eye follows the nearest hunter. What comes too close, its piston knocks away.', 'One cell with an eye: it has a lens, and something like a retina.'),
+  row('thiom', 'Thiomargarita magnifica', 'helps', 140, 9, 0, 0, 8, 8, { still: 1 }, 'It leaks sulfide for whoever rests beside it. A dash knocks off a bud full of food.', 'One bacterium about a centimetre long. You can see it with the naked eye.'),
 ];
 export function micro(K) {
   const { A, N, G, say, mv, steer, turn, off, cell, dashed, rammed, bite, draw, gulp, swallow, stun, calm, shove, rooted, linked, link, wander, face, slope, trail, make, food, foeType, tough, isBoss, still, rare, free, reach } = K;
@@ -275,7 +284,7 @@ export function micro(K) {
         const e = s.r() < .5 ? 1 : -1, px = s.x[i] + c * 18 * e, py = s.y[i] + q * 18 * e, a = s.an[i] + (e < 0 ? PI : 0), by = s.r.r(1.7, 3.1) * (s.r() < .5 ? 1 : -1); if (s.sol(px, py) || s.sol(px - cos(a + by) * 18, py - sin(a + by) * 18)) { s.tm[i] = 40; s.an[i] += .4; return; }
         s.hx[i] = px; s.hy[i] = py; s.an[i] = a; s.vc[i] = by; calm(s, i, 1, 40); say(s, 'f_closte', i); return;
       }
-      s.vb[i] = 1 - s.tm[i] / 40; s.an[i] += s.vc[i] / 40; const X = s.hx[i] - cos(s.an[i]) * 18, Y = s.hy[i] - sin(s.an[i]) * 18; if (!s.sol(X, Y)) { s.x[i] = X; s.y[i] = Y; } else if (s.sol(x, y)) free(s, i); s.vx[i] = s.vy[i] = 0; if (s.on[i] && s.tm[i] <= 0) { calm(s, i, 0, s.r.i(140, 260)); s.an[i] %= TAU; s.fx('land', s.x[i], s.y[i]); stun(s, s.x[i], s.y[i], 30, 130); }
+      s.vb[i] = 1 - s.tm[i] / 40; s.an[i] += s.vc[i] / 40; const X = s.hx[i] - cos(s.an[i]) * 18, Y = s.hy[i] - sin(s.an[i]) * 18; if (!s.sol(X, Y)) { s.x[i] = X; s.y[i] = Y; } else if (s.sol(x, y)) free(s, i); s.vx[i] = s.vy[i] = 0; if (s.on[i] && s.tm[i] <= 0) { calm(s, i, 0, s.r.i(140, 260)); s.an[i] %= TAU; s.fx('land', s.x[i], s.y[i], 30); stun(s, s.x[i], s.y[i], 30, 130); }
     },
     [A.plana](s, i, k, D) {
       const x = s.x[i], y = s.y[i], st = s.va[i], f = s.fi(x, y); if (s.pt[i] <= k && dashed(s) && cell(s, x, y, 4)) { rammed(s, i, 99); return; }
@@ -314,27 +323,115 @@ export function micro(K) {
       if (cell(s, X, Y, 10)) { if (dashed(s)) { rammed(s, i, 4); if (!s.on[i]) return; } if (s.va[i] === 0) { s.va[i] = 1; say(s, 'f_bryo', i); } s.tm[i] = 90; } if (s.va[i] === 1) { if (s.tm[i] <= 0) s.va[i] = 0; return; }
       if ((k + i) % 3 === 0) { s.near(X, Y, 60 + 40 * s.vb[i], (j, dx, dy) => { if (s.ty[j] !== 2) return; const d = hypot(dx, dy) || 1; s.vx[j] -= dx / d * .16; s.vy[j] -= dy / d * .16; }); if ((k + i) % 9 === 0) gulp(s, i, X, Y, 14, t => t === 2 || t === 0); }
     },
+    // ---- round 7 ----
+    [A.myxo](s, i, k, D) { // va: 0 hunts, 2 mound (vc: cells in it), 3 loose spore. hx: last meal at tick
+      const x = s.x[i], y = s.y[i], st = s.va[i]; if (s.hx[i] > k || s.hx[i] < 1) s.hx[i] = k;
+      if (st === 3) { s.vx[i] *= .96; s.vy[i] += (.06 - s.vy[i]) * .05; mv(s, i); if (s.on[i] && (s.vb[i] += 1 / 1100) >= 1) { calm(s, i, 0, 0); s.sz[i] = 4; s.hp[i] = s.maxHp(A.myxo); s.hx[i] = k; } return; }
+      if (st === 2) { s.vx[i] *= .8; s.vy[i] = s.sol(x, y + s.sz[i]) ? 0 : .2; mv(s, i); if (!s.on[i]) return; s.vb[i] = min(1, s.vb[i] + 1 / 90); if (cell(s, x, y, s.sz[i]) && rammed(s, i, 9) && !s.on[i]) return; if (s.tm[i] <= 0) s.hit(i, 1e4, 0, 0, false); return; }
+      const o = cell(s, x, y, 90), od = o ? N.d : 1e9, ox = N.x, oy = N.y; if (od < 4) { if (rammed(s, i, 2)) { if (!s.on[i]) return; } else if (!dashed(s)) bite(s, i, o, D.dmg, 60); }
+      const j = s.hunt(i, 80); if (j >= 0 && hypot(s.x[j] - x, s.y[j] - y) < 5 + s.sz[j]) { if (s.eat(i, j)) { s.hx[i] = k; say(s, 'f_myxo', i); } return; }
+      if ((k + i) % 24 === 0) { // the pack holds together
+        let n = 0, cx = 0, cy = 0, low = i; const thin = k - s.hx[i] > 1500, P = thin ? [] : null; s.near(x, y, 64, (q, dx, dy) => { if (q === i || s.ty[q] !== A.myxo || s.va[q]) return; n++; cx += dx; cy += dy; if (q < low) low = q; if (P) P.push(q); });
+        if (P && n >= 4 && low === i && s.cnt[A.myxo] > 5) { for (const q of P.slice(0, 11)) s.remove(q); s.vc[i] = 1 + min(11, P.length); s.sz[i] = min(12, 6 + s.vc[i] * .5); s.hp[i] = s.maxHp(A.myxo) * 5; calm(s, i, 2, 2400); s.vx[i] = s.vy[i] = 0; say(s, 'f_mound', i); return; }
+        s.an[i] = n && hypot(cx, cy) / n > 20 ? atan2(cy, cx) : s.an[i] + s.r.r(-.6, .6); s.vc[i] = n;
+      }
+      const go = D.sp * (1 + .7 * sin(k * .07 - x * .08)); if (j >= 0) steer(s, i, s.x[j] - x, s.y[j] - y, go * 1.5, .1); else if (o && s.vc[i] >= 2) steer(s, i, ox, oy, go * 1.2, .08); else steer(s, i, cos(s.an[i]), sin(s.an[i]), go, .08);
+      if (mv(s, i) && s.on[i]) s.an[i] += 1.5; if (s.on[i] && (j >= 0 || o)) face(s, i);
+    },
+    [A.mavir](s, i, k, D) { // va: 0 free, 1 a virus with you, 2 a spore with you, 3 a stolen chloroplast with you
+      const x = s.x[i], y = s.y[i], st = s.va[i], b = s.s;
+      if (st) {
+        if (s.over || (st === 3 && s.tm[i] <= 0)) { s.remove(i); return; }
+        const R = reach(s) * .62 + 9 + st * 3, a = k * .022 * (st === 2 ? -1 : 1) + i * 2.4; s.x[i] = clamp(x + clamp((b.x + cos(a) * R - x) * .2, -5, 5), 10, TW * 4 - 10); s.y[i] = clamp(y + clamp((b.y + sin(a) * R - y) * .2, -5, 5), 14, TH * 4 - 10); s.vx[i] = s.vy[i] = 0; s.an[i] = a;
+        if (st === 3 && (k + i) % 30 === 0 && light(s, s.fi(b.x, b.y)) > .15) { s.vb[i] = 1; b.sug = min(30, b.sug + .45); b.ox = min(30, b.ox + .2); } else if (st === 3) s.vb[i] = max(0, s.vb[i] - .08); return;
+      }
+      const o = cell(s, x, y, 50); if (o && N.d < 4 && !s.over && riders(s, 1) < 6) { s.va[i] = 1; say(s, 'f_mavir', i); ally(s, i, 'mavir'); return; }
+      if ((k + i) % 6 === 0) s.near(x, y, 8, j => { const t = s.ty[j]; if (t === 2) { s.remove(j); if (s.cnt[A.mavir] < 20) make(s, A.mavir, x + 3, y, 0); s.fx('pop', x, y, 2); return false; } if (s.inf[j] && !foeType(t)) { s.inf[j] = 0; if (s.cnt[A.mavir] < 20) make(s, A.mavir, x + 3, y, 0); return false; } });
+      if (o) steer(s, i, N.x, N.y, D.sp, .04); else wander(s, i, 50, D.sp * .6); mv(s, i);
+    },
+    [A.mesod](s, i, k, D) { // va 1: it carries working chloroplasts
+      const x = s.x[i], y = s.y[i], o = cell(s, x, y, 28), od = N.d, ox = N.x, oy = N.y; if (o && od < 5 && rammed(s, i, 3) && !s.on[i]) return;
+      if (s.va[i] && (k + i) % 24 === 0) { const f = s.fi(x, y); if (s.lt[f] > .1) s.o2[f] = min(1, s.o2[f] + .2); }
+      if (s.tm[i] <= 0 && o && !dashed(s)) { s.tm[i] = 90; const a = atan2(-oy, -ox) + s.r.r(-.6, .6); s.vx[i] = cos(a) * 3.6; s.vy[i] = sin(a) * 3.6; s.an[i] = a; say(s, 'f_mesod', i); }
+      if (s.tm[i] > 70) { s.vx[i] *= .94; s.vy[i] *= .94; mv(s, i, 3); return; }
+      const j = s.va[i] ? -1 : s.hunt(i, 100); if (j >= 0) { steer(s, i, s.x[j] - x, s.y[j] - y, D.sp * 1.8, .1); if (hypot(s.x[j] - x, s.y[j] - y) < 6 + s.sz[j] && s.eat(i, j)) { s.va[i] = 1; say(s, 'f_steal', i); return; } } else wander(s, i, 60, D.sp); mv(s, i, 3); if (s.on[i]) face(s, i);
+    },
+    [A.pseud](s, i, k, D) { // va 1: three shots. vc 1: at you, 0: at your enemies
+      const x = s.x[i], y = s.y[i]; if (cell(s, x, y, 5) && rammed(s, i, 2) && !s.on[i]) return;
+      if (s.va[i] !== 1) { wander(s, i, 50, D.sp); mv(s, i); if (s.on[i]) face(s, i); return; }
+      s.vx[i] *= .8; s.vy[i] *= .8; s.vb[i] = 1 - s.tm[i] / 54; if (s.tm[i] % 12 === 6 && s.tm[i] < 36) {
+        s.fx('dart', x, y, 16); say(s, 'f_pseud', i); if (s.vc[i] === 1) { const o = cell(s, x, y, 26); if (o && !dashed(s)) { s.an[i] = atan2(N.y, N.x); bite(s, i, o, D.dmg, 10); } }
+        else s.near(x, y, 30, (j, dx, dy) => { if (!foeType(s.ty[j]) || !plain(s.ty[j])) return; s.an[i] = atan2(dy, dx); s.stun[j] = max(s.stun[j], k + 30); s.hit(j, 6 * tough(s, j), 0, 0, false); return false; }); if (!s.on[i]) return;
+      } if (s.tm[i] <= 0) { calm(s, i, 0, 0); s.pt[i] = k + 90; }
+    },
+    [A.nibbl](s, i, k, D) { // va 1: off with its piece. vc: what it is after, -2 = you. hx: pieces eaten
+      const x = s.x[i], y = s.y[i], b = s.s; if (cell(s, x, y, 4) && rammed(s, i, 2) && !s.on[i]) return;
+      if (s.va[i] === 1) { steer(s, i, cos(s.an[i]), sin(s.an[i]), 1.5, .15); if (mv(s, i)) s.an[i] += 1.3; if (s.on[i] && s.tm[i] <= 0) { s.va[i] = 0; s.vc[i] = -1; } return; }
+      if ((k + i) % 16 === 0) { let q = -1, bd = 130 * 130; s.near(x, y, 130, (j, dx, dy) => { const t = s.ty[j], d = dx * dx + dy * dy; if (d >= bd || j === i || t === A.nibbl || t === 3 || s.sz[j] < 5 || !plain(t) || still(t) || t === A.mavir || !s.los(x, y, s.x[j], s.y[j])) return; bd = d; q = j; }); const d = (b.x - x) ** 2 + (b.y - y) ** 2; s.vc[i] = !s.over && d < (s.hid ? min(bd, 1600) : bd) ? -2 : q; if (q >= 0) s.hy[i] = s.gen[q]; }
+      const j = s.vc[i]; let away = 0;
+      if (j === -2 && !s.over) { const o = cell(s, x, y, 5); steer(s, i, b.x - x, b.y - y, D.sp, .1); if (o && !dashed(s) && bite(s, i, o, D.dmg, 40)) away = atan2(-N.y, -N.x); }
+      else if (j >= 0 && has(s, j, s.hy[i])) { const dx = s.x[j] - x, dy = s.y[j] - y; steer(s, i, dx, dy, D.sp * 1.2, .1); if (hypot(dx, dy) < s.sz[j] + 5) { s.drop(s.x[j], s.y[j], .3, .3); away = atan2(-dy, -dx) || .01; if (s.eats(i, j) && s.hp[j] < 5) s.eat(i, j); else s.hit(j, 3 * tough(s, j), 0, 0, false); } } else wander(s, i, 40, D.sp * .7);
+      if (!s.on[i]) return; if (away) { calm(s, i, 1, 46); s.an[i] = away + s.r.r(-.5, .5); say(s, 'f_nibbl', i); if (++s.hx[i] > 6 && s.cnt[A.nibbl] < 20 && s.hostile() < s.cap()) { s.hx[i] = 0; make(s, A.nibbl, x, y, s.an[i] + 2); } return; }
+      mv(s, i); if (s.on[i]) face(s, i);
+    },
+    [A.halte](s, i, k, D) { // vb: how full of phages
+      const x = s.x[i], y = s.y[i]; if (cell(s, x, y, 4) && rammed(s, i) && !s.on[i]) return;
+      if ((k + i) % 12 === 0) { let bd = 170 * 170, q = -1; s.near(x, y, 170, (j, dx, dy) => { const d = dx * dx + dy * dy; if (s.ty[j] === 2 && d < bd) { bd = d; q = j; } }); if (q >= 0) s.an[i] = atan2(s.y[q] - y, s.x[q] - x); else s.an[i] += s.r.r(-.7, .7); s.vc[i] = q; }
+      steer(s, i, cos(s.an[i]), sin(s.an[i]), s.vc[i] >= 0 ? D.sp * 2.6 : D.sp, .1); if (mv(s, i, 2)) s.an[i] += 1.4; if (!s.on[i] || (k + i) % 3) return;
+      const n = gulp(s, i, x, y, 8, t => t === 2); if (!n) return; s.vb[i] += n * .1; if (cell(s, x, y, 80)) { say(s, 'f_halte', i); ally(s, i, 'halte'); } if (s.vb[i] < 1) return; s.vb[i] = 0; if (s.cnt[A.halte] < 14) { const j = make(s, A.halte, x, y, s.an[i] + PI); if (j >= 0) { s.vx[j] = -s.vx[i]; s.vy[j] = -s.vy[i]; } }
+    },
+    [A.eryth](s, i, k, D) { // va: 0 watches, 1 cocks, 2 strikes, 3 draws it in again. vc: the hunter it looks at
+      const x = s.x[i], y = s.y[i], st = s.va[i], o = cell(s, x, y, 60), od = o ? N.d : 1e9, ox = N.x, oy = N.y; if (od < 5 && rammed(s, i) && !s.on[i]) return;
+      if ((k + i) % 10 === 0) { let bd = 150 * 150, q = -1; s.near(x, y, 150, (j, dx, dy) => { const t = s.ty[j], d = dx * dx + dy * dy; if (d < bd && foeType(t) && plain(t) && s.sz[j] > 2.5 && s.los(x, y, s.x[j], s.y[j])) { bd = d; q = j; } }); s.vc[i] = q; s.hx[i] = q < 0 ? 0 : s.gen[q]; }
+      const j = s.vc[i], see = j >= 0 && has(s, j, s.hx[i]), dx = see ? s.x[j] - x : ox, dy = see ? s.y[j] - y : oy, d = see ? hypot(dx, dy) - s.sz[j] : 1e9;
+      if (st === 0) { if (see) s.an[i] = turn(s.an[i], atan2(dy, dx), .09); else if (o && dashed(s)) s.an[i] = turn(s.an[i], atan2(oy, ox), .12); else s.an[i] += .004; steer(s, i, see ? -dx : cos(s.an[i]), see ? -dy : sin(s.an[i]), D.sp, .05); mv(s, i, 4); if (s.on[i] && s.tm[i] <= 0 && (d < 34 || (od < 8 && dashed(s)))) { calm(s, i, 1, 14); say(s, 'f_eryth', i); } return; }
+      s.vx[i] *= .9; s.vy[i] *= .9; mv(s, i, 4); if (!s.on[i]) return; if (st === 1) { s.vb[i] = 0; if (s.tm[i] <= 0) { calm(s, i, 2, 10); s.vx[i] -= cos(s.an[i]) * 2; s.vy[i] -= sin(s.an[i]) * 2; say(s, 'f_jet', i); } return; }
+      if (st === 3) { s.vb[i] = s.tm[i] / 60; if (s.tm[i] <= 0) calm(s, i, 0, 80); return; }
+      s.vb[i] = 1 - s.tm[i] / 10; const c = cos(s.an[i]), q = sin(s.an[i]), L = 58 * s.vb[i]; for (let z = 10; z <= L + 6; z += 10) { const X = x + c * z, Y = y + q * z; s.near(X, Y, 6, j => { const t = s.ty[j]; if (j === i || !plain(t) || still(t) || t === A.mavir) return; s.vx[j] = c * 5; s.vy[j] = q * 5; if (foeType(t)) { if (s.stun[j] < k + 20) s.hit(j, 5 * tough(s, j), 0, 0, false); s.stun[j] = k + 80; } }); const h = cell(s, X, Y, 4); if (h) for (const e of s.s.cells) { e.vx += c * 1.1; e.vy += q * 1.1; } }
+      if (s.tm[i] <= 0) { calm2(s, i, 3, 60); s.vb[i] = 1; }
+    },
+    [A.thiom](s, i, k) { // vc: buds at the tip
+      stem(s, i, 30, .05); if (s.vc[i] < 0) s.vc[i] = 3; const x = s.x[i], y = s.y[i], o = cell(s, x, y, 34), od = N.d; if (o && od < 9 && dashed(s) && s.pt[i] <= k) { s.pt[i] = k + 30; if (s.vc[i] > 0) { s.vc[i]--; s.tm[i] = 0; s.vb[i] = 0; s.drop(x, y, 5, 5); say(s, 'f_thiom', i); s.fx('pop', x, y, A.thiom); } return; }
+      if (s.vc[i] < 3 && (s.vb[i] += 1 / 1500) >= 1) { s.vb[i] = 0; s.vc[i]++; } if (o && (k + i) % 20 === 0) { const f = s.fi(x, y); for (const p of [0, 1, -1, FW, -FW]) if (f + p >= 0 && f + p < FN && !s.block[f + p]) s.su[f + p] = min(1, s.su[f + p] + .22); if (od < 14) ally(s, i, 'thiom'); }
+    },
   };
+  // What rides along with you: 1 viruses, 2 a spore, 3 chloroplasts. They are all drawn, so what you see circling is what you have.
+  function riders(s, st) { let n = 0; for (let j = 0; j < s.n; j++) if (s.on[j] && s.ty[j] === A.mavir && s.va[j] === st) n++; return n; }
+  function give(s, x, y, st, T, most) { if (s.over || riders(s, st) >= most) return false; const j = make(s, A.mavir, x, y, 0); if (j < 0) return false; s.va[j] = st; s.tm[j] = T; return true; }
+  const rider = (s, st) => { if (s.cnt[A.mavir]) for (let j = 0; j < s.n; j++) if (s.on[j] && s.ty[j] === A.mavir && s.va[j] === st) return j; return -1; };
+  // A phage reaches you: a virus that rides along takes it, and two new ones come out.
+  function guard(s, i) { const j = rider(s, 1); if (j < 0) return false; const x = s.x[i], y = s.y[i]; s.remove(i); s.remove(j); s.fx('pop', x, y, 2); say(s, 'f_mavir', j); if (s.cnt[A.mavir] < 20) for (const q of [-1, 1]) { const n = make(s, A.mavir, x, y, 0); if (n >= 0) { s.vx[n] = q; s.vy[n] = -1; } } return true; }
+  // Your nucleus dies with a spore on board: the spore opens and you go on.
+  function spare(s, c) { const j = rider(s, 2); if (j < 0) return false; s.remove(j); c.hp = c.max * .6; s.s.inv = 150; s.fx('glass', c.x, c.y, 60); s.snd('f_mend', c.x); s.ev('spore', c.x, c.y); return true; }
+  // One is struck: every neighbour turns on whoever did it.
+  function alarm(s, i, own) { s.near(s.x[i], s.y[i], 48, j => { if (s.ty[j] !== A.pseud || s.va[j] === 1 || s.pt[j] > s.tick) return; calm(s, j, 1, 54); s.vc[j] = own ? 1 : 0; }); }
+  // Electric pulses in a biofilm carry far: loose bacteria swim towards it. 12 tiles of your own film are enough.
+  function pulse(s) {
+    const cx = s.s.x >> 2, cy = s.s.y >> 2; let n = 0, X = 0, Y = 0; for (let y = max(0, cy - 26); y < min(TH, cy + 26); y++) for (let x = max(0, cx - 36); x < min(TW, cx + 36); x++) if (s.g[y * TW + x] === FILM) { n++; X += x; Y += y; }
+    if (n < 12) return; X = X / n * 4 + 2; Y = Y / n * 4 + 2; let m = 0; s.near(X, Y, 200, (j, dx, dy) => { const t = s.ty[j]; if (t !== 0 && t !== A.pseud && t !== A.chrom) return; const d = hypot(dx, dy); if (d < 16) return; m++; s.an[j] = atan2(-dy, -dx); s.vx[j] -= dx / d * 1.3; s.vy[j] -= dy / d * 1.3; }); if (!m) return; s.fx('trade', X, Y); if (abs(X - s.s.x) < 300) s.snd('f_pulse', X); if (!s.fa.pulse) { s.fa.pulse = 1; s.ev('pulse', X, Y); }
+  }
   // What is left of a hit, or undefined when the species has no rule of its own.
   function hit(s, i, d, own) {
-    const t = s.ty[i], st = s.va[i]; if (t === A.gastro) return st === 1 ? 0 : d; if (t === A.didin) return st === 3 ? d * .15 : d; if (t === A.bursa) return st === 1 ? d * 1.6 : d; if (t === A.bryo) return st === 2 ? 0 : d;
+    const t = s.ty[i], st = s.va[i]; if (t === A.gastro) return st === 1 ? 0 : d; if (t === A.didin) return st === 3 ? d * .15 : d; if (t === A.bursa) return st === 1 ? d * 1.6 : d; if (t === A.bryo) return st === 2 ? 0 : d; if (t === A.mavir) return st ? 0 : d; if (t === A.thiom) return 0; if (t === A.pseud) { alarm(s, i, own && s.va[i] !== 1); return d; }
     if (t === A.nostoc) { if (st === 0) { s.va[i] = 1; s.vb[i] = 0; s.vc[i] = 1; say(s, 'f_shut', i); } return 0; } if (t === A.synura && !st && own) { burst(s, i); return 0; }
     if (t === A.diffl && s.vb[i] > 0) { if (!own) return 0; s.vb[i] -= .34 + d * .01; say(s, 'f_shell', i); if (s.vb[i] <= .05) { s.vb[i] = 0; s.drop(s.x[i], s.y[i], 6, 6); say(s, 'f_diffl', i); s.fx('crumb', s.x[i], s.y[i], [SOFT, SOFT, SULF, BONE][max(0, s.vc[i])]); } return 0; }
   }
   function die(s, i, eaten) {
-    const t = s.ty[i], x = s.x[i], y = s.y[i], F = s.fa; for (const k of ['ray', 'sip', 'suck', 'trap']) if (F[k]) delete F[k][i]; if (eaten) return;
+    const t = s.ty[i], x = s.x[i], y = s.y[i], F = s.fa; for (const k of ['ray', 'sip', 'suck', 'trap']) if (F[k]) delete F[k][i]; if (t === A.pseud && eaten) alarm(s, i, false); if (eaten) return;
     if (t === A.chrom) { const f = s.fi(x, y); s.su[f] = min(1, s.su[f] + .3); } else if (t === A.stentor && s.va[i] !== 3) halves(s, i, t, 4.5, 3, 8); else if ((t === A.plana || t === A.closte) && s.va[i] !== 2) halves(s, i, t, 5, 2, t === A.plana ? 12 : 4);
+    else if (t === A.mesod && s.va[i] === 1 && cell(s, x, y, 60)) { if (give(s, x, y, 3, 1800, 4)) { say(s, 'f_steal', i); ally(s, i, 'mesod'); } }
+    else if (t === A.myxo && s.va[i] === 2) { const near = cell(s, x, y, 70), mine = near && give(s, x, y, 2, 0, 1); if (mine) ally(s, i, 'myxo'); say(s, 'f_spores', i); for (let q = mine ? 1 : 0; q < s.vc[i] && s.cnt[t] < 60; q++) { const a = q * 2.4, X = x + cos(a) * 9, Y = y + sin(a) * 9; if (s.sol(X, Y)) continue; const j = make(s, t, X, Y, a); if (j < 0) break; s.va[j] = 3; s.sz[j] = 2.5; s.hp[j] = 1; s.vb[j] = s.r() * .3; s.vx[j] = cos(a) * 2; s.vy[j] = sin(a) * 2; } }
     else if (t === A.bryo && s.va[i] !== 2) for (const q of [-1, 1]) { const X = x + cos(s.an[i]) * 9 + q * 7, Y = y + sin(s.an[i]) * 9; if (s.sol(X, Y) || s.cnt[t] > 11) continue; const j = make(s, t, X, Y, 0); if (j >= 0) { calm(s, j, 2, 1300); s.sz[j] = 4; s.vx[j] = q; } }
   }
   // Once per tick: what still works on your body after the animal has let go.
   function tick(s) {
-    const F = s.fa, k = s.tick; if (F.numb) for (const [c, t] of F.numb) { if (t < k || !s.s.cells.includes(c)) F.numb.delete(c); else if (!dashed(s)) { c.vx *= .8; c.vy *= .8; } }
+    const F = s.fa, k = s.tick; if (k % 150 === 75 && !s.over && !s.done) pulse(s); if (F.numb) for (const [c, t] of F.numb) { if (t < k || !s.s.cells.includes(c)) F.numb.delete(c); else if (!dashed(s)) { c.vx *= .8; c.vy *= .8; } }
     if (F.jet) { if (F.jet.t < k || s.over || s.done) F.jet = null; else for (const c of s.s.cells) { c.vx += (F.jet.x - c.vx) * .8; c.vy += (F.jet.y - c.vy) * .8; } }
   }
   // Starting state of a fresh one. hx and hy hold the spawn point until then.
   function init(s, i) {
     const t = s.ty[i], r = s.r; if (t === A.kentro) { s.vb[i] = r.r(.4, 1); s.hx[i] = r() * TAU; } else if (t === A.didin) s.hx[i] = s.hy[i] = 0; else if (t === A.gastro) { s.hx[i] = r.r(-1, 1); s.hy[i] = 0; } else if (t === A.bacill) s.tm[i] = r.i(20, 200); else if (t === A.bursa || t === A.synura || t === A.diffl) s.hx[i] = r() * TAU;
-    else if (t === A.wmite) s.hx[i] = 0; else if (t === A.stentor) { s.vb[i] = 1; s.vc[i] = 0; } else if (t === A.copep) s.vc[i] = 2; else if (t === A.bryo) s.vb[i] = r.r(0, .8);
+    else if (t === A.wmite || t === A.nibbl) s.hx[i] = 0; else if (t === A.myxo) s.hx[i] = s.tick - r.i(0, 900); else if (t === A.mesod) s.va[i] = +(r() < .7); else if (t === A.stentor) { s.vb[i] = 1; s.vc[i] = 0; } else if (t === A.copep) s.vc[i] = 2; else if (t === A.bryo) s.vb[i] = r.r(0, .8);
   }
-  return { STEP, hit, die, tick, init, sated };
+  return { STEP, hit, die, tick, init, sated, guard, spare };
 }

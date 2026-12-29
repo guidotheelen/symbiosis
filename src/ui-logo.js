@@ -1,7 +1,7 @@
 // UX TEAM: the logotype. Grown, not drawn: every letter is a filament with an uneven wall, webbed where strokes meet, and no two are the same. The O is a cell with one guest inside.
-import { Px, rng } from './px.js';
+import { Px, rng, hypot } from './px.js';
 import { C } from './pal.js';
-const { PI, max, min, ceil, floor, round, hypot, sin, exp, log } = Math;
+const { PI, max, min, ceil, floor, round, sin, exp, log } = Math;
 
 // Centre lines in a box 26 high; the first number is the letter's width. The corners are rounded off below. A line that ends where it began is a loop.
 const L = {

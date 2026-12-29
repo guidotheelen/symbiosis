@@ -8,9 +8,9 @@ import { UI } from './ui.js';
 import { LIGHT_T } from './ui-light.js';
 import { logoSprites } from './ui-logo.js';
 import { audio } from './audio.js';
-import { SYM, STRATA } from './data.js';
+import { SYM, STRATA, MAKERS, THREAT } from './data.js';
 import { save, store, erase, finish, keep, kept, drop } from './save.js';
-import { Pads, ACTIONS } from './pad.js';
+import { Pads } from './pad.js';
 import { Recorder } from './stat.js';
 
 const cv = document.getElementById('c'), Q = new URLSearchParams(location.search), DEV = Q.has('dev');
@@ -28,11 +28,11 @@ function volume() { audio.setVolume(save.set.music / 10, save.set.sfx / 10); }
 
 // ---- starting things ---------------------------------------------------------
 // The first three are always there; the rest unlock once hosted. Oxygen and light users starve in the vent.
-const FIRST = ['cnido', 'spiro', 'bdello'], NEVER = ['cyano', 'aerobe'];
-const starters = () => [...FIRST, ...Object.keys(SYM).filter(k => !FIRST.includes(k) && (SYM[k].starter ?? !NEVER.includes(k)))].map(k => ({ k, locked: !FIRST.includes(k) && !save.hosted.includes(k), hard: !FIRST.includes(k) }));
-const menuWorld = () => ['title', 'partner', 'notebook'].includes(G.state) || (['settings', 'pads'].includes(G.state) && G.back === 'title');
+const FIRST = ['cnido', 'spiro', 'bdello'];
+const starters = () => [...FIRST, ...Object.keys(SYM).filter(k => !FIRST.includes(k) && (!MAKERS.includes(k) || STRATA[0].runs.includes(k)))].map(k => ({ k, locked: !FIRST.includes(k) && !save.hosted.includes(k), hard: !FIRST.includes(k) }));
+const menuWorld = () => ['title', 'seed', 'partner', 'notebook'].includes(G.state) || (['settings', 'pads'].includes(G.state) && G.back === 'title');
 const hooks = () => ({
-    snd: (n, x) => { if (menuWorld()) return; snd(n, x); if (n === 'dig' || n === 'dash') ui.did[n] = 1; if (n === 'secrete') ui.did.film = 1; },
+    snd: (n, x) => { if (menuWorld()) return; snd(n, x); },
     fx: (k, x, y, ...a) => { view.fx(k, x, y, ...a); if (k === 'lyse' && a[0] === 5 && G.state === 'play') punch(3, 4); },
 });
 const make = seed => new Sim(seed, hooks());
@@ -48,13 +48,13 @@ function demo(state = 'title') {
   s.startLevel(); s.god = true; s.s.cells.length = 1; s.wild.length = 0; centre(s); view.snap(s); ui.clear(); ui.teach = ui.log = false; G.saved = false; offer();
 }
 // A kept run is rebuilt here, so CONTINUE only shows when it really works. Anything damaged or from an older version is thrown away.
-function offer() { G.next = null; const k = kept(); if (!k) return drop(); try { const s = Sim.restore?.(k.sim, hooks()); if (s) G.next = { s, peak: k.peak }; } catch { /* damaged */ } if (!G.next) drop(); }
+function offer() { G.next = null; const k = kept(); if (!k) return drop(); try { const s = Sim.restore(k.sim, hooks()); if (s) G.next = { s, peak: k.peak }; } catch { /* damaged */ } if (!G.next) drop(); }
 function proceed() {
-  const { s, peak } = G.next; G.next = null; optics(); ui.clear(); ui.teach = ui.log = true; G.cards = null; G.stop = 0; G.deadT = 0; G.peak = max(peak, s.s.cells.length); G.end = null; G.saved = true; G.sim = s; view.snap(s); focus();
+  const { s, peak } = G.next; G.next = null; optics(); ui.clear(); ui.teach = ui.log = true; G.cards = null; G.stop = 0; G.peak = max(peak, s.s.cells.length); G.end = null; G.saved = true; G.sim = s; view.snap(s); focus();
 }
 function checkpoint() { G.saved = ui.log && !G.sync && keep(G.sim, max(G.peak || 0, G.sim.s.cells.length)); }
-function begin(k, seed = +(Q.get('seed') || 0) || (Math.random() * 1e6 | 0), real = false) {
-  optics(); ui.clear(); ui.teach = ui.log = real; G.cards = null; G.stop = G.slow = G.tap = 0; G.deadT = 0; G.peak = 0; G.end = null;
+function begin(k, seed = +(Q.get('seed') || 0) || (1 + Math.random() * 999999 | 0), real = false) {
+  G.next = null; optics(); ui.clear(); ui.teach = ui.log = real; G.cards = null; G.stop = G.slow = G.tap = 0; G.peak = 0; G.end = null;
   const s = G.sim = make(seed); s.s.cells[1].sym = k; s.addCell(null); s.note('host', k); s.startLevel(); view.snap(s); G.state = 'play'; ui.discover('hosted', k); ui.discover('seen', k); checkpoint();
 }
 // Hit-stop and shake. Only the live loop pauses; __game.run() never waits. Big moments always get their pause. Small ones share a budget:
@@ -94,7 +94,7 @@ function trans() {
 function endTrans() { if (G.state !== 'trans') return; if (G.tr.t < T1 && G.tr.to) { G.tr.t = T1; enter(); light(); return; } view.optT = view.t - 200; optics(); G.state = 'play'; }
 
 // ---- screens: what the arrows, OK and Back do --------------------------------------
-const titleItems = () => [...(G.next ? ['CONTINUE', G.wipe ? 'PRESS AGAIN TO START' : 'NEW RUN'] : ['BEGIN']), 'NOTEBOOK', 'SETTINGS', ...(native() ? ['QUIT'] : [])], pauseItems = () => ['RESUME', 'SETTINGS', G.saved ? 'LEAVE TO TITLE' : G.wipe ? 'PRESS AGAIN TO ABANDON' : 'ABANDON RUN'], endItems = ['BEGIN AGAIN', 'TITLE'], SHAKE = ['OFF', 'LOW', 'FULL'];
+const titleItems = () => [...(G.next ? ['CONTINUE', G.wipe ? 'PRESS AGAIN TO START' : 'NEW RUN'] : ['BEGIN']), 'SEED', 'NOTEBOOK', 'SETTINGS', ...(native() ? ['QUIT'] : [])], pauseItems = () => ['RESUME', 'SETTINGS', G.saved ? 'LEAVE TO TITLE' : G.wipe ? 'PRESS AGAIN TO ABANDON' : 'ABANDON RUN'], endItems = ['BEGIN AGAIN', 'SAME SEED', 'TITLE'], SHAKE = ['OFF', 'LOW', 'FULL'];
 const rows = () => [
   { name: 'MUSIC', k: 'music', max: 10, v: save.set.music }, { name: 'SOUND', k: 'sfx', max: 10, v: save.set.sfx }, { name: 'SCREEN SHAKE', k: 'shake', cyc: 3, label: SHAKE[save.set.shake] }, { name: 'FLASHES', k: 'flash', cyc: 2, label: save.set.flash ? 'REDUCED' : 'FULL' },
   { name: 'RUMBLE', rum: 1, label: save.set.rumble ? 'ON' : 'OFF' }, { name: 'FULL SCREEN', full: 1, label: native() ? 'TOGGLE' : document.fullscreenElement ? 'ON' : 'OFF' }, { name: 'GUIDANCE', guide: 1, label: save.set.guide ? 'ON' : 'OFF' },
@@ -103,7 +103,7 @@ const rows = () => [
 ];
 const padItems = () => [...(pads.pad ? ['SET UP BUTTONS'] : []), ...(pads.custom() ? ['RESET TO DEFAULT'] : []), 'BACK'];
 function fullscreen() { const n = native(); if (n) n.postMessage('fullscreen'); else if (document.fullscreenElement) document.exitFullscreen?.(); else document.documentElement.requestFullscreen?.()?.catch(() => {}); }
-const count = () => ({ title: titleItems().length, partner: starters().length, notebook: ui.pages(G.tab).length, settings: rows().length, pads: padItems().length, pause: pauseItems().length, draft: G.cards?.length || 0, dead: 2, won: 2 })[G.state] || 0;
+const count = () => ({ title: titleItems().length, partner: starters().length, notebook: ui.pages(G.tab).length, settings: rows().length, pads: padItems().length, pause: pauseItems().length, draft: G.cards?.length || 0, seed: 8, dead: 3, won: 3 })[G.state] || 0;
 function go(state, sel = 0) { G.state = state; G.sel = sel; G.wipe = 0; }
 function move(d) { const n = count(); if (!n) return; G.sel = (G.sel + d + n) % n; G.wipe = 0; snd('move'); }
 function adjust(d, set) {
@@ -111,33 +111,38 @@ function adjust(d, set) {
   if (r.max) S[r.k] = set ?? max(0, min(r.max, S[r.k] + d)); else if (r.cyc) S[r.k] = (S[r.k] + d + r.cyc) % r.cyc; else if (r.rum) { S.rumble = !S.rumble; if (S.rumble) pads.rumble(160, .6); } else if (r.guide) { S.guide = !S.guide; if (S.guide) save.tut = {}; } else return;
   store(); volume(); snd('move'); if (r.k === 'shake') view.shake = 12;
 }
+// A chosen seed: six digits. The same seed grows the same five layers. G.seed is '' while the world is left to chance; 000000 means that too.
+function dial(i, v) { const d = [...(G.seed || '000000')]; d[i] = v; G.seed = d.join(''); snd('move'); }
 const intro = () => G.state === 'title' && G.it < 200;
 const TREE = 170, showing = () => G.state === 'won' && G.win < LIGHT_T + TREE; // the victory sequence; any button moves it on
 function skip() { if (!locked()) { G.win = G.win < LIGHT_T ? LIGHT_T : LIGHT_T + TREE; G.lock = 12; } }
 function nav(dx, dy) {
   const s = G.state; if (intro()) { G.it = 200; return; } if (showing()) return;
   if (s === 'notebook' && dx) { G.tab = (G.tab + dx + 4) % 4; G.sel = 0; snd('move'); }
+  else if (s === 'seed') { if (dx) move(dx); else if (dy && G.sel < 6) dial(G.sel, (+(G.seed || '000000')[G.sel] - dy + 10) % 10); }
   else if (s === 'settings' && dx && !dy) adjust(dx);
   else if (['title', 'pause', 'notebook', 'settings', 'pads'].includes(s)) { if (dy) move(dy); } else move(dx || dy);
 }
 function ok() {
   const s = G.state; if (locked()) return;
   if (intro()) G.it = 200;
-  else if (s === 'title') { snd('select'); const it = titleItems()[G.sel]; if (it === 'CONTINUE') proceed(); else if (it === 'NEW RUN') G.wipe = 1; else if (it === 'BEGIN' || it === 'PRESS AGAIN TO START') go('partner'); else if (it === 'NOTEBOOK') { G.tab = 0; go('notebook'); } else if (it === 'SETTINGS') { G.back = 'title'; go('settings'); } else native()?.postMessage('quit'); }
-  else if (s === 'partner') { const c = starters()[G.sel]; if (!c || c.locked) { snd('move'); return; } snd('select'); begin(c.k, undefined, true); focus(); }
+  else if (s === 'title') { snd('select'); const it = titleItems()[G.sel]; if (it === 'CONTINUE') proceed(); else if (it === 'NEW RUN') G.wipe = 1; else if (it === 'BEGIN' || it === 'PRESS AGAIN TO START') { G.seed = ''; go('partner'); } else if (it === 'SEED') { G.seed ||= ''; go('seed'); } else if (it === 'NOTEBOOK') { G.tab = 0; go('notebook'); } else if (it === 'SETTINGS') { G.back = 'title'; go('settings'); } else native()?.postMessage('quit'); }
+  else if (s === 'partner') { const c = starters()[G.sel]; if (!c || c.locked) { snd('move'); return; } snd('select'); begin(c.k, +G.seed || undefined, true); focus(); }
+  else if (s === 'seed') { snd('select'); if (G.sel === 7) G.seed = String(1 + Math.random() * 999999 | 0).padStart(6, '0'); else if (+G.seed) go('partner'); else G.sel = 0; }
   else if (s === 'settings') { const r = rows()[G.sel]; if (r.out) back(); else if (r.pads) { snd('select'); pads.saved = false; go('pads'); } else if (r.full) fullscreen(); else if (r.wipe) { if (G.wipe) { erase(); G.wipe = 0; snd('celllost'); } else { G.wipe = 1; snd('move'); } } else if (!r.max) adjust(1); }
   else if (s === 'pads') { const it = padItems()[G.sel]; if (it === 'BACK') back(); else { snd('select'); if (it === 'RESET TO DEFAULT') { pads.reset(); pads.saved = false; G.sel = 0; } else pads.begin(); } }
   else if (s === 'draft') pick(G.sel);
   else if (s === 'pause') { snd('select'); if (G.sel === 0) resume(); else if (G.sel === 1) { G.back = 'pause'; go('settings'); } else if (!G.saved && !G.wipe) G.wipe = 1; else { G.wipe = 0; demo(); G.it = 200; } }
   else if (showing()) skip();
-  else if (s === 'dead' || s === 'won') { snd('select'); demo(G.sel === 0 ? 'partner' : 'title'); G.it = 200; }
+  else if (s === 'dead' || s === 'won') { snd('select'); G.seed = G.sel === 1 ? String(G.sim.seed).padStart(6, '0') : ''; demo(G.sel < 2 ? 'partner' : 'title'); G.it = 200; }
   else if (s === 'trans') endTrans();
 }
 function resume() { G.gone = false; G.state = 'play'; G.sim.in.dash = false; }
 function back() {
   const s = G.state;
   if (s === 'play') go('pause'); else if (s === 'pause') resume(); else if (s === 'trans') { if (!locked()) endTrans(); }
-  else if (s === 'partner' || s === 'notebook') { snd('move'); go('title', titleItems().length - (native() ? 1 : 0) - (s === 'notebook' ? 2 : 3)); } else if (s === 'settings') { snd('move'); go(G.back, G.back === 'title' ? titleItems().indexOf('SETTINGS') : 1); }
+  else if (s === 'partner' && +G.seed) { snd('move'); go('seed', 6); }
+  else if (['partner', 'notebook', 'seed'].includes(s)) { snd('move'); go('title', titleItems().length - (native() ? 1 : 0) - { notebook: 2, seed: 3, partner: 4 }[s]); } else if (s === 'settings') { snd('move'); go(G.back, G.back === 'title' ? titleItems().indexOf('SETTINGS') : 1); }
   else if (s === 'pads') { snd('move'); if (pads.learn) pads.cancel(); else go('settings', rows().findIndex(r => r.pads)); }
   else if (showing()) skip();
   else if ((s === 'dead' || s === 'won') && !locked()) { demo(); G.it = 200; }
@@ -153,6 +158,7 @@ addEventListener('keydown', e => {
   keys.add(e.code); held[e.code] = s; ui.dev = 'key';
   if (e.code === 'Escape' || (e.code === 'KeyP' && (s === 'play' || s === 'pause'))) { back(); return; } if (e.code === 'KeyF') { fullscreen(); return; }
   if (s === 'play') { if (e.code === 'Space') G.sim.in.dash = true; return; }
+  if (s === 'seed') { const n = /^(Digit|Numpad)\d$/.test(e.code) ? e.code.slice(-1) : ''; if (n) { const i = min(5, G.sel); dial(i, n); G.sel = i + 1; return; } if (e.code === 'Backspace') { G.sel = max(0, min(6, G.sel) - 1); dial(G.sel, '0'); return; } }
   if (NAV[e.code]) nav(...NAV[e.code]); const d = s === 'draft' && /^(Digit|Numpad)[1-9]$/.test(e.code) ? +e.code.slice(-1) : 0;
   if (d) { if (d <= count() && !locked()) { G.sel = d - 1; ok(); } } else if (['Enter', 'NumpadEnter', 'Space'].includes(e.code)) ok();
 });
@@ -171,7 +177,7 @@ addEventListener('mousedown', e => {
   audio.init(); ui.dev = 'mouse'; const h = at(e), s = G.state; if (s === 'play' && !e.button && h?.pause) { ui.over = false; back(); return; } if (e.button === 0) mouse.l = true; if (e.button === 1) { e.preventDefault(); mouse.m = true; } if (e.button === 2) { mouse.r = true; mouse.rt = 0; }
   if (s === 'play') return; if (e.button === 2) { if (s !== 'draft' && s !== 'title') back(); return; } if (e.button || pads.learn) return;
   if (s === 'trans' || intro() || showing()) { ok(); return; } if (!h || locked()) return; if (h.tab !== undefined) { G.tab = h.tab; G.sel = 0; snd('move'); return; }
-  if (h.i !== G.sel) G.wipe = 0; G.sel = h.i; if (h.set !== undefined) adjust(0, h.set); else if (s !== 'notebook') ok();
+  if (h.i !== G.sel) G.wipe = 0; G.sel = h.i; if (h.set !== undefined) adjust(0, h.set); else if (h.turn) nav(0, h.turn); else if (s !== 'notebook') ok();
 });
 addEventListener('mouseup', e => { if (e.button === 0) mouse.l = false; if (e.button === 1) mouse.m = false; if (e.button === 2) { if (mouse.r && mouse.rt <= HOLD_R && G.state === 'play') G.sim.in.dash = true; mouse.r = false; } });
 
@@ -198,13 +204,13 @@ const RUMBLE = { hurt: [70, .25], celllost: [180, .7], host: [60, .2], boss: [35
 function rumble(k) { if (RUMBLE[k] && save.set.rumble && ui.dev === 'pad') pads.rumble(...RUMBLE[k]); }
 let sore = 0;
 const FEEL = { hurt: [2, 10], celllost: [7, 16], shake: [0, 24], bossdead: [16, 50], boss: [4, 40], host: [5, 0], tide: [0, 14], bossphase: [6, 26], dead: [14, 8], tier: [8, 10], combo: [14, 26], sealbreak: [4, 22], sealburst: [6, 34], stolen: [4, 6] }; // [hit-stop ticks, shake]
-function events(s) { for (const e of s.events) { ui.onEvent(e, s); if (e.k === 'chain' && !(G.slow > 0)) { const slow = ui.fed && !G.sync; view.chain?.(e.d, !!ui.fed); ui.fed = 0; if (slow) G.slow = 90; snd(slow ? 'chainslow' : 'chain', e.x); } else if (['nodash', 'dashready', 'low', 'shock'].includes(e.k)) snd(e.k, e.x); if (e.k === 'hurt') { if (s.tick - sore < 12 && s.tick >= sore) continue; sore = s.tick; } if (FEEL[e.k]) punch(...FEEL[e.k]); rumble(e.k); } s.events.length = 0; }
-export function step() {
+function events(s) { for (const e of s.events) { ui.onEvent(e, s); if (e.k === 'chain' && !(G.slow > 0)) { const slow = ui.fed && !G.sync; view.chain(e.d, !!ui.fed); ui.fed = 0; if (slow) G.slow = 90; snd(slow ? 'chainslow' : 'chain', e.x); } else if (['nodash', 'dashready', 'low', 'shock'].includes(e.k)) snd(e.k, e.x); if (e.k === 'hurt') { if (s.tick - sore < 12 && s.tick >= sore) continue; sore = s.tick; } if (FEEL[e.k]) punch(...FEEL[e.k]); rumble(e.k); } s.events.length = 0; }
+function step() {
   const s = G.sim;
   if (menuWorld()) { if (G.it++ % 20 === 0) for (let i = 0; i < s.n; i++) if (s.on[i] && s.ty[i] !== 0) s.remove(i); s.in.x = (G.home.x - s.s.x) / 70 + sin(s.tick * .011) * .22; s.in.y = (G.home.y - s.s.y) / 70 + cos(s.tick * .008) * .16; s.lt_ = 0; s.step(); s.pending = 0; s.run.bio = 0; s.events.length = 0; }
   else if (G.state === 'play') {
     if (G.bot) G.bot(s); else input(); s.step(); events(s); G.peak = max(G.peak || 0, s.s.cells.length);
-    if (s.over) { if (G.saved) { G.saved = false; drop(); } if ((G.deadT = (G.deadT || 0) + 1) > DEATH_T) { G.deadT = 0; over(false); } }
+    if (s.over) { if (G.saved) { G.saved = false; drop(); } if (s.overT >= DEATH_T) over(false); }
     else if (s.done) { if (s.exitT > 110) { if (s.run.level >= STRATA.length - 1) over(true); else ascend(); } }
     else if (s.pending > 0 && !(G.slow > 0 && !G.sync)) openDraft(); // the first feeding moment plays out before a draft
   } else if (G.state === 'trans') trans();
@@ -221,10 +227,11 @@ let sent = null; // the uniforms of the last tick's picture
 function draw(a = 1) {
   const s = G.sim, st = G.state, k = save.set.shake; if (k < 2) { view.shake = k ? min(view.shake, 10) : 0; const b = view.big, m = k ? 5 : 0; if (b) { b.kx = max(-m, min(m, b.kx || 0)); b.ky = max(-m, min(m, b.ky || 0)); } } // the push of a blast is shake too
   ui.hits = [];
-  if (st !== 'trans') { const t = G.it - 20; R.zoom = st === 'partner' ? 2 : 1; R.mosaic = st !== 'title' ? 1 : t < 20 ? 8 : t < 45 ? 5 : t < 70 ? 3 : t < 95 ? 2 : 1; }
-  view.calm = !!save.set.flash; if (st === 'partner') view.snap(s); view.render(s, { dead: G.deadT });
+  if (st !== 'trans') { const t = G.it - 20; R.zoom = 1; R.mosaic = st !== 'title' ? 1 : t < 20 ? 8 : t < 45 ? 5 : t < 70 ? 3 : t < 95 ? 2 : 1; }
+  view.calm = !!save.set.flash; if (st === 'partner') view.snap(s); view.render(s);
   if (st === 'title') ui.title(titleItems(), G.sel, G.it, G.next?.s);
-  else if (st === 'partner') ui.partner(starters(), G.sel);
+  else if (st === 'partner') ui.partner(starters(), G.sel, +G.seed ? G.seed : '');
+  else if (st === 'seed') ui.seed(G.seed || '000000', G.sel, !!G.next);
   else if (st === 'notebook') ui.notebook(G.tab, G.sel);
   else if (st === 'won' && G.win < LIGHT_T) ui.light.draw(G.win, s);
   else if (st === 'dead' || st === 'won') ui.end(s, st === 'won', s.run.log, G.end?.better, endItems, G.sel, G.end?.peak, st === 'won' ? min(1, (G.win - LIGHT_T) / TREE) : 1);
@@ -235,9 +242,12 @@ function draw(a = 1) {
   sent = view.uni(s); show(a);
 }
 function show(a) { shown = stat.part = a; R.end(a < 1 ? view.between(sent, a) : sent, a); }
-const MOOD = { title: 'title', partner: 'title', notebook: 'title', dead: 'gameover', won: 'victory' };
+// What the music feels: the hunters around you, 0 to 1. Counted a few times a second, and it follows slowly.
+let near = 0, heat = 0, beat = 0;
+function danger(s) { if (++beat % 20 === 0) { near = 0; for (let i = 0; i < s.n; i++) if (s.on[i] && THREAT[s.ty[i]] && abs(s.x[i] - s.s.x) < 260 && abs(s.y[i] - s.s.y) < 180) near++; } return heat += (min(1, near / (100 + s.run.level * 80)) - heat) * .02; }
+const MOOD = { title: 'title', seed: 'title', partner: 'title', notebook: 'title', dead: 'gameover', won: 'victory' };
 let last = 0, acc = 0, period = 16.667, shown = 1; const rec = new Recorder(), stat = { sim: 0, draw: 0, fps: 60, steps: 0, draws: 0, rec, report: () => rec.report() }; // rec: histograms (stat.js)
-export function advance(now) {
+function advance(now) {
   const gap = now - last; if (gap > 0 && gap < 1000) rec.gap.add(gap); let dt = max(0, min(100, gap)); last = now; stat.fps += (1000 / max(1, dt) - stat.fps) * .05; period += (max(4, min(20, dt)) - period) * .1; if (abs(dt - 16.667) < 1.2) dt = 16.667; else if (abs(dt - 8.333) < 2.6 && abs(period - 8.333) < 1) dt = 8.3335; // steady on 60 and 120 Hz; the clock of a 120 Hz display was seen to jitter by 2 ms
   R.fast = period <= 15;
   const re = R.resize(); if (re) view.snap(G.sim); gamepad(); acc += dt; const a = performance.now(); let n = 0;
@@ -247,7 +257,7 @@ export function advance(now) {
   const w = period > 15 ? 1 : (acc + (abs(period - 8.333) < 1 ? 8.3335 : period)) / 16.667, a1 = w > .97 ? 1 : max(.05, w), more = !n && a1 > shown;
   const b = performance.now(); if (n) rec.sim.add((b - a) / n); if (n || re || more) { if (n || re) draw(a1); else show(a1); stat.draws++; const c = performance.now(); rec.draw.add(c - b); rec.work.add(c - a); stat.sim += (b - a - stat.sim) * .1; stat.draw += (c - b - stat.draw) * .1; }
   const s = G.sim, st = G.state, mood = menuWorld() ? 'title' : MOOD[st];
-  if (st !== 'title' || G.it > 130) audio.setMusic(mood || (s.boss ? 'boss' : s.st.id), mood ? 0 : min(1, s.hostile() / 450)); // the title opens in silence
+  if (st !== 'title' || G.it > 130) audio.setMusic(mood || (s.boss ? 'boss' : s.st.id), mood ? 0 : danger(s), mood ? 1 : s.s.cells.length); // the title opens in silence
   audio.setPaused(['draft', 'pause', 'trans'].includes(st) || (['settings', 'pads'].includes(st) && G.back === 'pause'));
 }
 // The Mac app keeps the display awake only while somebody is really playing.

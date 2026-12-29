@@ -1,7 +1,7 @@
 // CREATURES: every animal with id >= 8. One painter per species draws in body space (x forward) on a small pen. Small animals are baked into the atlas, the others are painted live as horizontal runs.
 // Edges tell friend from foe without colour: threat = vermilion in a 2 px black edge, prey = grey with a 1 px black edge (drawn by the painter), neutral and helpful = a 1 px pale edge drawn by the painter and no black at all.
-import { C, rgb } from './pal.js'; import { Px, hypot } from './px.js'; import { MICRO_PAINT, MICRO_ROWS, MICRO_POSE, MICRO_REACH, MOOD, FREE, PHASE, COLONY } from './art-micro.js';
-const { PI, sin, cos, abs, min, max, round, floor, ceil, sqrt, atan2 } = Math, TAU = PI * 2, ANG = 16, N = 256, O = N >> 1;
+import { C, rgb } from './pal.js'; import { Px, hypot, h1, ang, ANG } from './px.js'; import { MICRO_PAINT, MICRO_ROWS, MICRO_POSE, MICRO_REACH, MOOD, FREE, PHASE, COLONY } from './art-micro.js';
+const { PI, sin, cos, abs, min, max, round, floor, ceil, sqrt, atan2 } = Math, TAU = PI * 2, N = 256, O = N >> 1;
 const KEYS = '.kghdsnUYFDoOcxqpPG1vV', IX = Object.fromEntries([...KEYS].map((k, i) => [k, i])), RGB = [...KEYS].map(k => k === '.' ? [0, 0, 0] : rgb(k)), HOT = Uint8Array.from(KEYS, k => IX[{ c: 'h', x: 'c', q: 'c', g: 'h', d: 'g', G: 'h', p: 'h' }[k] || k]), COLD = Uint8Array.from(KEYS, (_, i) => i);
 class Pen {
   constructor() { this.b = new Uint8Array(N * N); this.e = new Uint8Array(N * N); this.x0 = this.y0 = N; this.x1 = this.y1 = 0; }
@@ -26,7 +26,7 @@ class Pen {
   // grow everything painted so far by one pixel of ink k. What is drawn after this stays a bare line.
   edge(k = 'k') { if (this.x1 < this.x0) return this; const { b, e } = this, i = IX[k], x0 = max(1, this.x0 - 1), x1 = min(N - 2, this.x1 + 1), y0 = max(1, this.y0 - 1), y1 = min(N - 2, this.y1 + 1); for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const o = y * N + x; e[o] = b[o] || (b[o - 1] || b[o + 1] || b[o - N] || b[o + N] ? i : 0); } this.b = e; this.e = b; this.x0 = x0; this.x1 = x1; this.y0 = y0; this.y1 = y1; return this; }
 }
-const P = new Pen(), wob = (t, k) => sin(t * k), h1 = n => { const v = sin(n * 127.1) * 43758.5453; return v - floor(v); }, mix = (a, b, q) => a + (b - a) * q;
+const P = new Pen(), wob = (t, k) => sin(t * k), mix = (a, b, q) => a + (b - a) * q;
 const TB = [new Float32Array(224), new Float32Array(224)], table = (k, f) => { const T = TB[k]; for (let q = 0; q < 224; q++) T[q] = f(q / 2 - 56); return u => T[(u + 56) * 2 + .5 | 0]; }; // half widths along a large body, worked out once per frame instead of per pixel
 const GUEST = 'opGhFFvphU'; // ink of a stolen partner, in the order of SY
 
@@ -81,13 +81,14 @@ export const PAINT = {
 Object.assign(PAINT, MICRO_PAINT);
 const row = (key, kind, bake = 0, own = 0) => ({ mood: MOOD[key], free: FREE[key], phase: PHASE[key],  key, kind, bake, own, paint: PAINT[key].bind(PAINT), names: ['_e', '_b', '_h_b'].map(s => key + s) });
 export const ROWS = [row('pyroc', 'p', 2), row('folli', 'n'), row('beggi', 'n', 2), row('pyrod', 'n'), row('vampi', 't', 2), row('asgard', 'h'), row('volvox', 'n'), row('spiros', 'n'), row('vorti', 'h', 0, 'foot'), row('lacry', 't'), row('dicki', 'n'), row('foram', 't'), row('kino', 't'), row('dinop', 't'), row('nocti', 'h', 0, 'hang'), row('gromia', 'n'), row('noose', 't', 0, 'none'), row('elegans', 'p'), row('dicty', 't', 2), row('folsom', 'n', 0, 'side'), row('strepto', 'h'), row('physar', 'h'), row('philod', 't', 0, 'none'), row('milnes', 't'), row('hydra', 't'), row('mite', 'h'), row('elysia', 'h'), row('eugle', 'p', 3), ...MICRO_ROWS.map(q => row(...q))];
-export const REACH = { 13: 60, 17: 120, 18: 60, 19: 90, 21: 60, 29: 60, 32: 90, 34: 60, ...MICRO_REACH }; // px outside the view at which a body can still be seen; everything else fits in 40
+const FAR = { asgard: 60, lacry: 120, dicki: 60, foram: 90, dinop: 60, physar: 60, hydra: 90, elysia: 60, ...MICRO_REACH };
+export const REACH = Object.fromEntries(ROWS.flatMap((r, i) => FAR[r.key] ? [[i + 8, FAR[r.key]]] : [])); // px outside the view at which a body can still be seen; everything else fits in 40
 const POSE = { // how the notebook (and the contact sheet) shows an animal
   beggi: { vc: -1 }, asgard: { n: .6 }, volvox: { z: 19 }, vorti: { u: -30, v: 7 }, lacry: { va: 2, u: 46, v: -8 }, foram: { va: 1, vb: .35 }, kino: { va: 1, vb: 1 }, noose: { u: 0, v: 24 }, philod: { va: 2, u: -36, v: 6 }, hydra: { u: -20, v: 4, va: 1, vb: .4 }, strepto: { vb: 1 }, elysia: { vb: 1 }, dicty: { va: 0 }, milnes: { va: 1, vb: .4 }, ...MICRO_POSE };
 const bakePose = { pyroc: ph => ({ t: ph * 4 }), beggi: ph => ({ vc: ph ? 0 : -1, n: ph }), vampi: ph => ({ va: 1, ph }), dicty: ph => ({ va: ph }), eugle: ph => ({ ph, t: 0 }) }, still = ph => ({ ph });
 const base = { va: 0, vb: 0, vc: -1, z: 9, t: 20, u: 20, v: 0, n: 0, ph: 0 };
 // The last meal, seen through the body. One ink per eaten type (index = type id): what makes sugar is ochre, sulfur olive, algae green, stingers and toxin violet, flesh pink. Never vermilion: a dead threat is no danger.
-const EATEN = 'UPPPPPPPUpoUPpGpGPUPPPFUPpPUGUPPPGGGoUopGpPPPYYGPPPPppUpUPGpPPPp';
+const EATEN = 'UPPPPPPPUpoUPpGpGPUPPPFUPpPUGUPPPGGGoUopGpPPPYYGPPPPppUpUPGpPPPpFpGUPPpO';
 export const mealInk = id => RGB[IX[EATEN[id] || 'U']]; // [r, g, b] of what an animal of this type leaves in a gut, or spills
 let mk = 0, ms = 0, mt = 0; const gut = (u, v, a, b) => { const q = ms === 3 ? 1 : ms === 2 ? .75 : .5; a = max(1.2, a * q); b = max(1.1, b * q); if (mt) P.ell(u, v, a + 1.2, b + 1.2, 'q'); P.ell(u, v, a, b, mk); };
 const meal = (g, f) => { mk = g > 0 && f > 0 ? EATEN[g - 1] || 'U' : 0; ms = f > .66 ? 3 : f > .33 ? 2 : 1; }; // f: 1 just eaten .. 0 gone
@@ -111,9 +112,9 @@ function emit(R, L, x, y, from, to, m = 1) { for (let q = from; q < to; q += 4) 
 export function drawMeal(R, L, s, i, x = round(s.x[i]), y = round(s.y[i])) { const T = s.gut?.[i] ? s.gutT[i] / (s.gutM?.[i] || 400) : 0; if (!(T > 0)) return; const c = mealInk(s.gut[i] - 1), a = max(2, round(min(9, s.sz[i]) * (T > .66 ? .5 : T > .33 ? .4 : .3))), b = max(1, round(a * .65)), oval = (A, B, k) => { for (let v = -B; v <= B; v++) { const w = round(A * sqrt(1 - (v / (B + .6)) ** 2)); R.fill(L, x - w, y + v, w * 2 + 1, 1, k); } }; oval(a + 1, b + 1, RGB[IX.q]); oval(a, b, c); }
 let lastPart = 1;
 // view.js calls this twice for every organism with id >= 8: part 0 = black edges, part 1 = bodies. dim: tone of harmless life while you die (threats never dim)
-export function drawFauna(R, s, i, t, part, dim = 1, fl = s.fl, an = s.an) { const r = ROWS[s.ty[i] - 8]; if (!r) return false; if (part === 0 && lastPart === 1) { nr = 0; slot.clear(); } lastPart = part; const x = round(s.x[i]), y = round(s.y[i]), hot = fl[i] > 2 ? 1 : 0, kd = r.mood ? r.mood(s.va[i], s.vb[i], s.sz[i]) : r.kind, L = kd === 't' ? 'mid' : 'under'; if (kd === 't') dim = 1; if (s.stun && s.tick < s.stun[i]) t = s.stun[i];
+export function drawFauna(R, s, i, t, part, dim = 1, fl = s.fl, an = s.an) { const r = ROWS[s.ty[i] - 8]; if (part === 0 && lastPart === 1) { nr = 0; slot.clear(); } lastPart = part; const x = round(s.x[i]), y = round(s.y[i]), hot = fl[i] > 2 ? 1 : 0, kd = r.mood ? r.mood(s.va[i], s.vb[i], s.sz[i]) : r.kind, L = kd === 't' ? 'mid' : 'under'; if (kd === 't') dim = 1; if (s.stun && s.tick < s.stun[i]) t = s.stun[i];
   const va = s.va[i], vb = s.vb[i], vc = s.vc[i];
-  if (r.bake && !(r.key === 'dicty' && va === 2)) { const a = ((round(an[i] / TAU * ANG) % ANG) + ANG) % ANG; let ph = r.phase ? r.phase(va, vb, t, i) : 0; switch (r.key) { case 'pyroc': ph = t + i * 3 >> 2 & 1; break; case 'beggi': ph = vc < 0 ? 0 : 1; break; case 'vampi': ph = va === 1 && vb > .5 ? 1 : 0; break; case 'dicty': ph = va; break; case 'eugle': ph = [0, 1, 2, 1][floor(vb * 4) & 3]; }
+  if (r.bake && !(r.key === 'dicty' && va === 2)) { const a = ang(an[i]); let ph = r.phase ? r.phase(va, vb, t, i) : 0; switch (r.key) { case 'pyroc': ph = t + i * 3 >> 2 & 1; break; case 'beggi': ph = vc < 0 ? 0 : 1; break; case 'vampi': ph = va === 1 && vb > .5 ? 1 : 0; break; case 'dicty': ph = va; break; case 'eugle': ph = [0, 1, 2, 1][floor(vb * 4) & 3]; }
     if (r.kind === 't') R.draw(L, r.names[part ? 1 + hot : 0], a + ph * ANG, x, y); else if (part) R.draw(L, r.key, a + ph * ANG, x, y, dim, dim, dim); if (part && s.gut?.[i] && s.gutT[i] > 0) { const f = s.gutT[i] / (s.gutM?.[i] || 400), w = f > .5 ? 3 : 2; R.fill(L, x - 1, y - 1, w, f > .25 ? 2 : 1, mealInk(s.gut[i] - 1)); } return true; }
   if (part) { const o = slot.get(i); if (o) emit(R, L, x, y, o[1], o[2], dim); return true; }
   const o = st, hx = s.hx[i] - x, hy = s.hy[i] - y; o.va = va; o.vb = vb; o.vc = vc; o.z = s.sz[i]; o.t = t; o.n = i % 17; o.ph = vb * TAU; o.wake = va === 3 && vb > .875; o.lx = undefined; let a = lerpA(an[i]), f = 1;

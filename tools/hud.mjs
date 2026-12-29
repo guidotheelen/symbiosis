@@ -5,8 +5,10 @@
 // First the seal (alone: node tools/hud.mjs seal [picture folder]): five strata, three windows, the whole way from refused to open, and the tide breaking it.
 // Fails when a floating plate lies over a plug or your cells, when the words do not follow the plug (sim.seal), or when nothing tells you what to do.
 // Exit 1 above 12 a minute for the worm, 6 for the phage, or with any move in a warning.
-import { spawnSync } from 'child_process'; import path from 'path'; import os from 'os'; import fs from 'fs'; import { fileURLToPath } from 'url';
+import { execFile } from 'child_process'; import path from 'path'; import os from 'os'; import fs from 'fs'; import { fileURLToPath } from 'url';
 const ONLY = process.argv[2] === 'seal', [N = '3000', pics] = ONLY ? ['0', process.argv[3]] : process.argv.slice(2), here = path.dirname(fileURLToPath(import.meta.url)); let bad = 0;
+// Runs shot.mjs for every job, four at a time, and gives the results back in the order of the jobs. A job without a file gets a temporary one.
+const shoot = async (jobs, timeout) => { const out = [], left = jobs.map((q, i) => [q, i]); await Promise.all(Array.from({ length: 4 }, async () => { for (let z; (z = left.shift());) { const [q, i] = z, f = q.f || path.join(os.tmpdir(), `hud-${process.pid}-${i}.png`); out[i] = await new Promise(ok => execFile(process.execPath, [path.join(here, 'shot.mjs'), f, q.js, q.w, q.h], { encoding: 'utf8', timeout, maxBuffer: 1e8 }, (e, stdout, stderr) => ok({ stdout, stderr }))); if (!q.f) fs.rmSync(f, { force: true }); } })); return out; };
 const page = async (lv, N, stopAt, seed) => {
   const g = window.__game, ui = g.ui, R = g.R, B = ['cyano', 'aerobe', 'cnido', 'vibrio', 'kappa']; await g.bot();
   g.go(lv, Array.from({ length: lv === 4 ? 20 : 15 }, (_, i) => B[i % 5]), seed); const s = g.G.sim; s.god = true; s.need = () => 1e9; s.owe = () => {}; ui.teach = true; g.save.tut = { swim: 1, eat: 1 };
@@ -59,14 +61,14 @@ const seal = async (lv, forced) => {
   }
   g.G.sync = 0; g.G.hold = true; return JSON.stringify({ n, path, bad, said: [...said] });
 };
-for (const [w, h] of [[1280, 800], [800, 500], [1920, 1080]]) for (let lv = 0; lv < 5; lv++) for (const forced of [0, 1]) {
-  const dir = ONLY && pics, f = path.join(dir || os.tmpdir(), `seal-${dir ? [lv, w, forced].join('_') : process.pid}.png`), r = spawnSync(process.execPath, [path.join(here, 'shot.mjs'), f, `return (${seal})(${lv},${forced})`, w, h], { encoding: 'utf8', timeout: 120000 }); if (!dir) fs.rmSync(f, { force: true });
+const seals = [[1280, 800], [800, 500], [1920, 1080]].flatMap(([w, h]) => [0, 1, 2, 3, 4].flatMap(lv => [0, 1].map(forced => ({ w, h, lv, forced, f: ONLY && pics && path.join(pics, `seal-${lv}_${w}_${forced}.png`), js: `return (${seal})(${lv},${forced})` }))));
+for (const [i, r] of (await shoot(seals, 120000)).entries()) { const { w, h, lv, forced } = seals[i];
   let o; try { o = JSON.parse(r.stdout.trim().split('\n')[0]); } catch { console.log('seal', lv, w, 'no result:', r.stdout.slice(0, 500), r.stderr.slice(0, 300)); bad = 1; continue; } const B = Object.entries(o.bad), want = forced ? 'open' : 'ripe'; if (B.length || !o.path.includes(want) || !o.path.includes('open')) bad = 1;
   console.log(`seal ${['vent', 'mat', 'sediment', 'soil', 'leaf'][lv]} ${w}x${h}${forced ? ' tide' : ''}: ${o.path.join(' > ')}, ${o.n} frames, ${B.length ? B.map(([k, v]) => `${k} ${v}`).join(', ') : 'clean'}`); if (w === 1280 && ONLY) console.log('   ' + o.said.join('\n   '));
 }
 if (ONLY) process.exit(bad);
-for (const [w, h] of [[1280, 800], [1920, 1080]]) for (const [n, lv] of [['worm', 2], ['phage', 4]]) for (const seed of [23, 7, 5]) for (const at of pics ? [-1, 250, 1250, 2100, 2420] : [-1]) {
-  const f = at < 0 ? path.join(os.tmpdir(), `hud-${process.pid}.png`) : path.join(pics, `${n}_${w}_${seed}_${at}.png`), r = spawnSync(process.execPath, [path.join(here, 'shot.mjs'), f, `return (${page})(${lv},${+N},${at},${seed})`, w, h], { encoding: 'utf8', timeout: 240000 }), t = r.stdout.trim(); if (at >= 0) continue; fs.rmSync(f, { force: true });
+const fights = [[1280, 800], [1920, 1080]].flatMap(([w, h]) => [['worm', 2], ['phage', 4]].flatMap(([n, lv]) => [23, 7, 5].flatMap(seed => (pics ? [-1, 250, 1250, 2100, 2420] : [-1]).map(at => ({ w, h, n, seed, at, f: at < 0 ? '' : path.join(pics, `${n}_${w}_${seed}_${at}.png`), js: `return (${page})(${lv},${+N},${at},${seed})` })))));
+for (const [i, r] of (await shoot(fights, 240000)).entries()) { const { w, h, n, seed, at } = fights[i], t = r.stdout.trim(); if (at >= 0) continue;
   let o; try { o = JSON.parse(t.split('\n')[0]); } catch { console.log(n, w, seed, 'no result:', t.slice(0, 600), r.stderr.slice(0, 300)); bad = 1; continue; }
   const pm = v => (v * 3600 / o.frames).toFixed(1); if (o.err || o.shaken || pm(o.moves) > (n === 'worm' ? 12 : 6)) bad = 1; if (!o.err) console.log(`${n} ${w}x${h} seed ${seed}: bar moves ${pm(o.moves)}/min, warnings with a move ${o.shaken}/${o.warns}, panel ${pm(o.side)}/min, exchange line ${pm(o.hop)}/min, frames ${JSON.stringify(o.crit)}`); console.log(`${n} ${w}x${h} seed ${seed}: ${o.err || `floating plate over something ${o.floating}/${o.frames} frames, any plate ${o.any}. Partner in reach ${o.trade} (body full ${o.swap}), hint shown ${o.hint}. Low energy ${o.low}, warned ${o.warned}`}`); for (const k in o.out || {}) console.log(`   ${String(o.out[k]).padStart(5)}  ${k}  (first ${o.seen[k]})`); if (t.includes('\n')) console.log(t.split('\n').slice(1).join('\n'));
 }

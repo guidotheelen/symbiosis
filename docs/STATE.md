@@ -47,6 +47,9 @@ Plain ES modules + WebGL2, no dependencies. src/sim.js has no browser code (bot-
 ## Trailer 3 (2026-12-28)
 Filmed with the round 5 build, 80 s. Old films and scripts: `attic/trailer-v2`. Bodies in the shots are staged (`trailer/bodies.js`), play is by the bot; `trailer/scout.js` finds moments.
 
+## Round 7
+See docs/ROUND7.md: eight organisms, five mechanics, seeds, one pixel size, a sound and a speed round.
+
 ## Round 6
 
 Five optics, 28 new species (56 in all), food web, habitats, hiding in debris (`s.hid`), notebook, REDUCED under 12 percent flicker. Final win rates (100 runs each): smart 44, random 23, no producers 19 percent; the last one is over its goal of 15. Hiding: 56 percent fewer hits for 4 cells, 57 for 12, 34 for 22 (108 staged pairs each).

@@ -1,11 +1,12 @@
 import * as FA from './fauna.js'; // rows of the species from id 8 up (36 and up come from fauna-micro.js, through FAUNA); these files import nothing from data.js or sim.js
 // Strata, symbionts, organisms, syntrophies and mutations. Everything named here is real biology.
+// runs: the producers that find what they need in that water.
 export const STRATA = [
-  { id: 'vent', optics: 'dark', opticsName: 'Dark field', name: 'Hydrothermal Vent', age: '3.8 Ga', mag: 2000, bar: '5 um', need: 8, ev: ['plume','bloom'], note: 'No light. No oxygen. Sulfide feeds everything.' },
-  { id: 'mat', optics: 'relief', opticsName: 'Relief contrast', name: 'Microbial Mat', age: '2.4 Ga', mag: 1000, bar: '10 um', need: 13, ev: ['oxic','bloom','plume'], note: 'Light arrives. Oxygen is a poison, and a fuel.' },
-  { id: 'sediment', optics: 'polar', opticsName: 'Polarised light', name: 'Marine Sediment', age: '1.0 Ga', mag: 400, bar: '25 um', need: 16, ev: ['plume','bloom','epidemic'], boss: 'worm', note: 'Packed grains. Something large moves between them.' },
-  { id: 'soil', optics: 'phase', opticsName: 'Phase contrast', name: 'First Soil', age: '0.45 Ga', mag: 100, bar: '100 um', need: 19, ev: ['bloom','epidemic','plume'], note: 'Roots and fungi trade in the dark.' },
-  { id: 'leaf', optics: 'fluo', opticsName: 'Fluorescence', name: 'Living Leaf', age: '0.40 Ga', mag: 40, bar: '250 um', need: 23, ev: ['oxic','epidemic','bloom'], boss: 'titan', note: 'The surface. The light. The oldest enemy.' },
+  { id: 'vent', optics: 'dark', opticsName: 'Dark field', name: 'Hydrothermal Vent', age: '3.8 Ga', mag: 2000, bar: '5 um', need: 8, runs: ['sulfur'], ev: ['plume','bloom'], note: 'No light. No oxygen. Sulfide feeds everything.' },
+  { id: 'mat', optics: 'relief', opticsName: 'Relief contrast', name: 'Microbial Mat', age: '2.4 Ga', mag: 1000, bar: '10 um', need: 13, runs: ['cyano', 'aerobe'], ev: ['oxic','bloom','plume'], note: 'Light arrives. Oxygen is a poison, and a fuel.' },
+  { id: 'sediment', optics: 'polar', opticsName: 'Polarised light', name: 'Marine Sediment', age: '1.0 Ga', mag: 400, bar: '25 um', need: 16, runs: ['cyano', 'aerobe'], ev: ['plume','bloom','epidemic'], boss: 'worm', note: 'Packed grains. Something large moves between them.' },
+  { id: 'soil', optics: 'phase', opticsName: 'Phase contrast', name: 'First Soil', age: '0.45 Ga', mag: 100, bar: '100 um', need: 19, runs: ['cyano', 'aerobe'], ev: ['bloom','epidemic','plume'], note: 'Roots and fungi trade in the dark.' },
+  { id: 'leaf', optics: 'fluo', opticsName: 'Fluorescence', name: 'Living Leaf', age: '0.40 Ga', mag: 40, bar: '250 um', need: 23, runs: ['cyano', 'aerobe'], ev: ['oxic','epidemic','bloom'], boss: 'titan', note: 'The surface. The light. The oldest enemy.' },
 ];
 export const SYM = {
   sulfur: { name: 'Sulfur oxidiser', latin: 'Candidatus Endoriftia', col: 'o', from: 0, does: 'Sulfide becomes sugar.', fact: 'Feeds giant tube worms that have no mouth and no gut.', verb: 'H2S > SUGAR' },
@@ -53,6 +54,7 @@ export const RX = {
   cnido: { in: ['en'], out: [] }, spiro: { in: ['en'], out: [] }, vibrio: { in: ['en'], out: ['lt'] }, kappa: { in: ['en'], out: [] }, bdello: { in: ['en'], out: [] },
   rhizo: { in: ['en'], out: ['bio'] }, hypha: { in: ['rock'], out: ['bio'] },
 };
+export const MAKERS = ['sulfur', 'cyano', 'aerobe'], ARMS = ['cnido', 'spiro', 'vibrio', 'kappa', 'bdello']; // who feeds the body, who defends it. The order of ARMS decides who you meet
 export const POOL = { en: 'ENERGY', sug: 'SUGAR', ox: 'O2', co: 'CO2', su: 'SULFIDE', lt: 'LIGHT', bio: 'BIOMASS', rock: 'ROCK' };
 // One sentence per rule, for hints and the pause screen.
 export const RULES = {
@@ -120,10 +122,10 @@ const ROWS = [
   { n: 'Didinium gargantua', eats: ['param'], threat: 1, burst: 10, hp: 36, r: 7, sp: .55, dmg: 11, bio: 6, e: 6 }, { n: 'Amoeba proteus', eats: ['rod', 'clost', 'param', 'eugle'], threat: 1, burst: 26, hp: 130, r: 11, sp: .26, dmg: 14, bio: 16, e: 14 }, { n: 'Endospore cyst', threat: 1, still: 1, hp: 170, r: 9, sp: 0, dmg: 4, bio: 18, e: 20 },
   { n: 'Nematoda', threat: 1, still: 1, boss: 1, hp: 1, r: 9, sp: 1, dmg: 14, bio: 4, e: 4 }, { n: 'Giant phage', threat: 1, still: 1, boss: 1, hp: 1, r: 22, sp: .5, dmg: 16, bio: 100, e: 50 },
 ];
-export const MAXT = 64, OWN = ROWS.length; // ids below OWN are stepped by sim.js, the rest by fauna.js
+export const MAXT = 96, OWN = ROWS.length; // ids below OWN are stepped by sim.js, the rest by fauna.js
 export const MT = [...ROWS, ...FA.FAUNA];
 export const M = Object.fromEntries(['rod', 'clost', 'phage', 'ciliate', 'amoeba', 'cyst', 'seg', 'titan', ...FA.FAUNA.map(q => q.key)].map((k, i) => [k, i]));
 const flag = k => Uint8Array.from({ length: MAXT }, (_, i) => +MT[i]?.[k] || 0);
-export const PREY = flag('prey'), THREAT = flag('threat'), STILL = flag('still'), BOSSY = flag('boss'), NEUTRAL = flag('neutral'), HELPS = flag('helps'), BURST = flag('burst');
+export const PREY = flag('prey'), THREAT = flag('threat'), STILL = flag('still'), BOSSY = flag('boss'), BURST = flag('burst');
 // The food web: EATS[hunter * MAXT + meal] = 1. From the field eats: [keys] in the rows.
 export const EATS = new Uint8Array(MAXT * MAXT); MT.forEach((q, i) => (q.eats || []).forEach(k => { if (k in M) EATS[i * MAXT + M[k]] = 1; }));

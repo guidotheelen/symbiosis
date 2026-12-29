@@ -83,3 +83,34 @@ A change stays when it gains 3% or more on the simulation or 5% or more on the p
 
 ### 120 Hz in the Mac app
 WKWebView gives the page 60 frames a second on a 120 Hz display. The public headers of the SDK have no setting for it, and WebKit bug 294338, which asks for one, is open. A private preference is reported to lift the cap; it is not used here, that is a decision for the owner. Until then item 7 shows only in a browser that runs at 120 Hz.
+
+## Third round (M3 Pro)
+Kept items are measured in both orders and in two engines: Node (V8) and `jsc`, the shell of the JavaScriptCore in macOS. That is the engine of the Mac app, not the app itself. **Node alone misleads:** a table that gained there made the slow ticks slower in JavaScriptCore (see the direction table below).
+
+All kept items together:
+
+| | Node (load 11 to 25) | JavaScriptCore (load 6 to 10) |
+|---|---|---|
+| Swarm, median | 0.92 -> 0.88 and 0.93 -> 0.85 ms | 0.87 -> 0.78 and 0.86 -> 0.77 ms |
+| Swarm, p99 | 1.54 -> 1.50 and 1.52 -> 1.42 | 2.01 -> 1.88 and 2.00 -> 1.90 |
+| Full stacks, median | 1.14 -> 1.00 and 1.15 -> 1.01 | 1.01 -> 0.93 and 1.01 -> 0.92 |
+| Full stacks, p99 | 1.72 -> 1.62 and 1.76 -> 1.64 | 2.36 -> 2.28 and 2.39 -> 2.26 |
+| Garbage per tick, swarm and stacks | 105 -> 99 and 375 -> 184 KB | not measured |
+| `startLevel`, layer 1 to 5 (Node: each in a new process; JavaScriptCore: one after the other) | 63, 82, 100, 78, 88 -> 53, 64, 80, 61, 65 ms | 66, 87, 106, 48, 81 -> 57, 73, 90, 34, 54 ms |
+
+| Item | Verdict | On its own | Check |
+|---|---|---|---|
+| `scan()`: the loop of `near()` written out, no function called per neighbour | In | JavaScriptCore, swarm: mean tick 0.97 -> 0.89 ms | 34 scenes same |
+| `stepMatter`: skips four still tiles at once | In | Node -2.4 to -3.6%; JavaScriptCore mean -3.5% swarm, -1% stacks (measured together with the `diffuse` below, which is 0 to 1% of it) | 34 scenes same |
+| Dicty: closures out of its step | In, for the garbage | Stacks, which hold unnaturally many of them: 352 -> 184 KB per tick (Node). Time 0 to -6% in Node, none in JavaScriptCore | 34 scenes same |
+| Start of a layer: noise skips cells too far away to matter, no bent coordinates where they are not used, `sweep` and `blk` without inner loops | In | See `startLevel` above | 600 worlds and 34 scenes same |
+| Direction to you kept per field, and tables for sines | Dropped | Node gained. In JavaScriptCore the two together: swarm mean 0.92 -> 1.08 ms, p95 1.20 -> 2.12, median the same; stacks p95 1.44 -> 2.11. It comes from the direction table, in the first few hundred ticks; why is not known. The sines alone gain nothing | One edit at a time in `jsc` |
+| `diffuse`: each field read once | Dropped | 0 to 1% of a tick, 0 to 3.5% of a layer start | Measured alone |
+| Painters (`Pen`), `settle`, `rect`: tighter loops | Dropped, under the bar of 5% | Script of a picture, mean of four runs: stacks -4.4%, phage -4.0%, swarm -4.8%, sediment -5.2%. With the GPU within noise, garbage the same | 21 scenes were the same |
+| Leaving out the SHARP pass | Dropped | Ceiling 0.02 to 0.11 ms of 1.0 to 1.6 ms (Chrome) | Measured without the pass |
+| Neighbour masks, or skipping empty regions, for `diffuse` | Dropped | Mask 0.274 -> 0.259 ms plus 0.072 to make it. Fields are not zero in 94 to 97% of the rows | Measured with a copy |
+| Tile lookup written out in the moves; a store for the corners of the noise | Dropped | Tick: swarm -2.7%, swapped +1.7%; stacks -0.9%, swapped -4%: noise. Layer start 0 to 4 ms | Node only |
+| Slowest frames | Nothing to spread | Played run of 4,005 frames, fastest of three, before the change to the layer start: only the five layer starts take over 10 ms, the rest p99 3.0. The jobs every 4 and 14 ticks add 0.25 to 0.48 ms; moving them changes the replay | |
+| Start of the game | Not changed | 166 ms script in Chrome: world behind the title 44, sprites 37, logo 35, shaders 28 | |
+
+`node tools/perf/jsc.mjs A B` times two copies in JavaScriptCore. `node tools/perf/grid.mjs A B <folder>` measures enlarged pixels.

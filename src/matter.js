@@ -16,7 +16,7 @@
 //   BRINE + MAT  the mat dies and falls as DET.
 // Contact effects on the player and on organisms are applied here (contact, flash), nowhere else.
 import { TW, TH, T, W, SOFT, DET, SULF, FILM, ROOT, BONE, BRINE, GAS, MAT, SEAL, BIND, RUBBLE, FLOC, THREAD, solid } from './gen.js';
-import { PREY, THREAT, STILL, BOSSY } from './data.js'; import { hypot } from './px.js';
+import { PREY, THREAT, STILL, BOSSY } from './data.js'; import { hypot } from './px.js'; import { lamp } from './fauna.js';
 const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, { min, max, floor, abs } = Math;
 export const TUNE = {
   acid: 2.5, acidEvery: 24, acidDrag: .93,      // damage per cell per interval while in brine; one sulfur host halves it, two are immune
@@ -109,11 +109,13 @@ function habitat(s) {
     for (let k = s.tick & 1; k < s.n; k += 2) { if (!s.on[k] || s.sz[k] < 6 || !THREAT[s.ty[k]] || BOSSY[s.ty[k]]) continue; const x = s.x[k] >> 2, y = s.y[k] >> 2; if (x > 0 && y > 0 && x < TW && y < TH && g[y * TW + x] === THREAD) { s.vx[k] *= TUNE.snag; s.vy[k] *= TUNE.snag; } } }
   for (const h of s.harps) if (s.tile(h.x, h.y) === FLOC) breakFloc(s, h.x, h.y, 6);
 }
+let four = new Int32Array(1); // the tiles in groups of four
 export function stepMatter(s) {
   const g = s.g, r = s.r, o = s.tick % 6, o3 = o % 3, m = s.mc || (s.mc = { w: null, brine: 0, gas: 0, mat: 0, det: 0, b: 0, g: 0, m: 0, d: 0, wet: 0, lit: 0 });
-  if (m.w !== s.w) { m.w = s.w; m.wet = m.lit = 0; m.brine = m.gas = m.mat = m.det = m.b = m.g = m.m = m.d = 0; } else if (o3 === 0) { m.brine = m.b; m.gas = m.g; m.mat = m.m; m.det = m.d; m.b = m.g = m.m = m.d = 0; } flashes = 0;
+  if (m.w !== s.w) { m.w = s.w; m.wet = m.lit = 0; m.brine = m.gas = m.mat = m.det = m.b = m.g = m.m = m.d = 0; } else if (o3 === 0) { m.brine = m.b; m.gas = m.g; m.mat = m.m; m.det = m.d; m.b = m.g = m.m = m.d = 0; } flashes = 0; if (four.buffer !== g.buffer) four = new Int32Array(g.buffer);
   // every third row from the bottom up: nothing can move twice in one pass, whichever way it goes
-  for (let y = TH - 3 - o3; y > 1; y -= 3) for (let x = 2, i = y * TW + 2; x < TW - 2; x++, i++) { const t = g[i]; if (t < DET || (t > DET && t < BRINE && t !== FILM) || t === SEAL || t === BIND || t > THREAD) continue;
+  for (let y = TH - 3 - o3; y > 1; y -= 3) for (let x = 2, i = y * TW + 2; x < TW - 2; x++, i++) { if (!(i & 3) && !(four[i >> 2] + 0x7d7d7d7d & 0x80808080)) { x += 3; i += 3; continue; } const t = g[i]; // four tiles at once: water and rock (types below DET) never do anything
+    if (t < DET || (t > DET && t < BRINE && t !== FILM) || t === SEAL || t === BIND || t > THREAD) continue;
     if (t === DET) { m.d++; const q = r(); if (q < .0002) { g[i] = W; add(s.sg, (y >> 1) * FW + (x >> 1), .4); s.dirty = true; continue; } if (q < .7) continue; const d = i + TW, k = q < .85 ? 1 : -1, a = g[d], to = a === W || a === GAS || (a === BRINE && q > .95) ? d : g[d + k] === W && g[i + k] === W ? d + k : -1; if (to >= 0) { g[i] = to === d ? a : W; g[to] = DET; s.dirty = true; } }
     else if (t === BRINE) { m.b++; const k = brine(s, i, y); x += k; i += k; } else if (t === GAS) { m.g++; const k = gas(s, i, y); x += k; i += k; } else if (t === MAT) { m.m++; if (r() < .03) mat(s, i, y, m); }
     else if (t === RUBBLE) { const q = r(); if (q < .08) continue; const d = i + TW, k = q < .54 ? 1 : -1, a = g[d], to = a === W || a === GAS || a === BRINE ? d : g[d + k] === W && g[i + k] === W ? d + k : -1; if (to >= 0) { g[i] = to === d ? a : W; g[to] = RUBBLE; s.dirty = true; } else if (q > .996) { g[i] = W; s.dirty = true; } }
@@ -140,7 +142,7 @@ function brineNear(g, i) { const x = i % TW, y = floor(i / TW), R = TUNE.igniteR
 function ignite(s, c, i, j) {
   const g = s.g, x = j % TW, y = floor(j / TW), px = x * T + 2, py = y * T + 2; if (i >= 0) g[i] = W; s.mc.wet = 0; // the acid it carried is spent
   for (let b = -3; b <= 3; b++) for (let a = -3; a <= 3; a++) if (a * a + b * b < 11 && x + a > 1 && x + a < TW - 2 && y + b > 1 && y + b < TH - 2 && g[j + b * TW + a] === GAS) g[j + b * TW + a] = W;
-  s.dirty = true; const f = s.fi(px, py); for (let b = -6; b <= 6; b++) for (let a = -6; a <= 6; a++) { const q = f + b * FW + a; if (a * a + b * b < 37 && q >= 0 && q < FN) s.lum[q] = 1; }
+  s.dirty = true; lamp(s, px, py, 6);
   breakFloc(s, px, py, TUNE.igniteR); s.fx('ignite', px, py); s.snd('ignite', px); s.ev('ignite', px, py); sim = s; heat = TUNE.igniteFoe; s.near(px, py, TUNE.igniteR, burn);
   if (!(c.burnt > s.tick)) { c.burnt = s.tick + TUNE.flashEvery; s.hurt(c, TUNE.flash, 'flash'); }
 }

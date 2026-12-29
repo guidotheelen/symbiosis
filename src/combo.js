@@ -68,10 +68,10 @@ export function death(s, t, x, y, p, poison, mark, dep) {
 export function area(s, x, y, R, d, p, o = {}) {
   let b = 0; const q = o.p2 || 0, kick = o.kick || 0; s.near(x, y, R, (i, dx, dy) => { const t = s.ty[i]; if (!THREAT[t] || (BOSSY[t] && ++b > CB.bossHits)) return; if (!o.thru && !s.los(x, y, s.x[i], s.y[i])) return; const e = hypot(dx, dy) || 1, g = kick * (kick < 0 ? min(1, e / 40) : 1); strike(s, i, d, q && s.r() < CB.split ? q : p, dx / e * g, dy / e * g, o.dep || 0); });
 }
-export function field(s, x, y, r, p, t, p2 = 0, T = CB.fieldT[t], list = s.fields) {
-  if (s.sol(x, y)) return null; const cap = CB.fieldR[t]; r = min(r, cap);
+export function field(s, x, y, r, p, t) {
+  if (s.sol(x, y)) return null; const list = s.fields, T = CB.fieldT[t], cap = CB.fieldR[t]; r = min(r, cap);
   for (const f of list) if (f.p === p && f.T - f.t < 200 && hypot(f.x - x, f.y - y) < (f.r + r) * .75) { const n = min(max(cap, f.r), sqrt(f.r * f.r + r * r * .6)), w = r * r / (f.r * f.r + r * r); f.x += (x - f.x) * w * .6; f.y += (y - f.y) * w * .6; f.r = n; f.t = max(f.t, T * .8); f.tier = max(f.tier, t); return f; }
-  if (list.length >= (list === s.fields ? CB.maxFields : CB.maxClouds)) return null; const f = { x, y, r, p, ink: INKS[p - 1], ink2: p2 ? INKS[p2 - 1] : null, p2, tier: t, t: T, T, sd: s.r() * 99, d: CB.fieldD[t] }; list.push(f); return f;
+  if (list.length >= CB.maxFields) return null; const f = { x, y, r, p, ink: INKS[p - 1], ink2: null, p2: 0, tier: t, t: T, T, sd: s.r() * 99, d: CB.fieldD[t] }; list.push(f); return f;
 }
 // Queue an explosion. t: ticks to wait, so that a chain is seen to travel.
 export function boom(s, x, y, R, d, p, p2, tier, dep = 1, t = 3, o) {
@@ -94,10 +94,10 @@ export function lance(s, x, y, a, L, w, d, p, o = {}) {
 // The direction with the most threats in plain sight.
 function thick(s, x, y, R) { const h = new Float32Array(16); let any = 0; s.near(x, y, R, (i, dx, dy) => { if (!THREAT[s.ty[i]] || (s.r() < .5 && any > 40) || !s.los(x, y, s.x[i], s.y[i])) return; any++; const a = floor((atan2(dy, dx) / TAU + 1) * 16 + .5) % 16; h[a] += BOSSY[s.ty[i]] ? 4 : MT[s.ty[i]].r > 4 ? 5 : 1; }); if (!any) return null; let b = 0; for (let k = 1; k < 16; k++) if (h[k] > h[b]) b = k; return b / 16 * TAU; }
 // Threads that jump from body to body. Returns how many they caught.
-export function web(s, x, y, n, R, d, p, tier, hold, thru, car = 'web') {
+export function web(s, x, y, n, R, d, p, tier, hold, thru) {
   const C = [], pts = [x, y]; s.near(x, y, R, i => { if (THREAT[s.ty[i]] && C.length < 90) C.push(i); }); if (!C.length) return 0; let cx = x, cy = y, m = 0, boss = 0;
   while (m < n && C.length) { let b = -1, bd = 1e9; for (let q = 0; q < C.length; q++) { const d2 = (s.x[C[q]] - cx) ** 2 + (s.y[C[q]] - cy) ** 2; if (d2 < bd) { bd = d2; b = q; } } const i = C[b]; C[b] = C[C.length - 1]; C.pop(); if (!s.on[i] || (BOSSY[s.ty[i]] && ++boss > CB.bossHits) || (!thru && !s.los(cx, cy, s.x[i], s.y[i]))) continue; cx = s.x[i]; cy = s.y[i]; pts.push(cx, cy); m++; if (hold && !STILL[s.ty[i]] && s.stun[i] < s.tick - 40) s.stun[i] = s.tick + hold; const e = hypot(x - cx, y - cy) || 1; strike(s, i, d, p, (x - cx) / e * 1.2, (y - cy) / e * 1.2, 1); }
-  if (!m) return 0; const g = max(1, grant(s, tier, car === 'web')); s.fx('blow', x, y, R, { car: 'thread', ink: nm(p) || null, tier: g, T: [0, 10, 16, 24][g], pts, x1: pts[2], y1: pts[3], thru }); s.snd(tag(car, p, 0, g), x); return m;
+  if (!m) return 0; const g = max(1, grant(s, tier, true)); s.fx('blow', x, y, R, { car: 'thread', ink: nm(p) || null, tier: g, T: [0, 10, 16, 24][g], pts, x1: pts[2], y1: pts[3], thru }); s.snd(tag('web', p, 0, g), x); return m;
 }
 export function ring(s, x, y, R, d, p, tier, o = {}) { const g = tier ? grant(s, tier, true) : 0, T = CB.life[g] + (g ? 0 : 2); s.rings.push({ x, y, R, t: 0, T, d, p, p2: o.p2 || 0, ink: nm(p) || null, ink2: nm(o.p2) || null, tier: g, thru: g > 2, fed: o.fed, b: 0, kick: o.kick ?? 1 }); return g; }
 

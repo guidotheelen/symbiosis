@@ -1,0 +1,27 @@
+Sound, before and after this round. Every clip at the same gain: what the game sends out at its default volumes (music 7, effects 8).
+Made and judged by measurement only. Nobody has listened to it yet.
+
+0:00.0   1  BEFORE  A wild partner is won: seven knocks, then the join (body of 6)
+0:03.9   1  AFTER   A wild partner is won: seven knocks, then the join (body of 6)
+0:08.1   2  BEFORE  A partner grows stronger (tier 2)
+0:10.6   2  AFTER   A partner grows stronger (tier 2)
+0:13.3   3  BEFORE  Three lost cells grow back
+0:15.6   3  AFTER   Three lost cells grow back
+0:18.2   4  BEFORE  Food passes from one partner to the next (chain)
+0:19.9   4  AFTER   Food passes from one partner to the next (chain)
+0:21.8   5  BEFORE  Whirl, third tier
+0:23.7   5  AFTER   Whirl, third tier
+0:25.9   6  BEFORE  Lance, two inks, third tier
+0:27.7   6  AFTER   Lance, two inks, third tier
+0:29.7   7  BEFORE  Harpoon, whip and hunters, third tier, one after the other
+0:32.4   7  AFTER   Harpoon, whip and hunters, third tier, one after the other
+0:35.4   8  BEFORE  Hurt, then nearly out of energy
+0:37.6   8  AFTER   Hurt, then nearly out of energy
+0:40.2   9  BEFORE  A bead is knocked off a giant sulfur bacterium (new last round)
+0:41.6   9  AFTER   A bead is knocked off a giant sulfur bacterium (new last round)
+0:43.2  10  BEFORE  A charge runs through the biofilm (new last round)
+0:44.8  10  AFTER   A charge runs through the biofilm (new last round)
+0:46.7  11  BEFORE  REAL PLAY, soil, 16 cells, every partner at full strength: weapons, a partner won, a boss roars at the end
+0:57.0  11  AFTER   REAL PLAY, soil, 16 cells, every partner at full strength: weapons, a partner won, a boss roars at the end
+1:07.5  12  BEFORE  REAL PLAY, leaf, a crowd: wounds, a cell lost
+1:17.2  12  AFTER   REAL PLAY, leaf, a crowd: wounds, a cell lost

@@ -8,6 +8,7 @@
 3. **One lamp.** The light is you. It falls in hard steps and matter casts hard shadows. Other lights are small and mean something.
 4. **Alive means moving.** Life is shown by deformation, beating and drift. Never by eyes, faces, sparkle or extra pixels.
 5. **Raw.** Leave empty space empty. When in doubt, remove it.
+6. **One pixel.** Every picture lies on the one internal grid: the world, effects, words, menus. Every stair in a contour is 1 px. Large flat areas and lines of 2 px are fine; a square of 2 px and more, or a stair of 2 px, reads as a bigger pixel and is not. (The owner's rule, round 7. It replaces the blocks of 2 px.)
 
 ## 2. Value ladder (luma 0-255, measured on the screenshot)
 | Class | Luma | Rule |
@@ -47,7 +48,7 @@
 - In water, diagonal hatch means **toxin** and is violet.
 - Inside matter, lines and specks may show material (laminae, cleavage, crumbs), one tone away from their ground, never in a signal colour.
 - Debris and death are darker than the living thing they came from.
-- Rings of 1 px: only for a trade, a wild partner, or once at the head of a dying boss. A thin white ring looks like a cell, so it is forbidden. Shockwaves are thick, torn and blocky (section 10), so they cannot be mistaken for one.
+- Rings of 1 px: only for a trade, a wild partner, or once at the head of a dying boss. A thin white ring looks like a cell, so it is forbidden. Shockwaves are thick and torn (section 10), so they cannot be mistaken for one.
 
 ## 5. Strata
 | Stratum | Water | Matter | Ghosts in the far layer |
@@ -65,7 +66,7 @@
 - Three text tones: `H` title or selected, `h` body, `g` secondary. `d` is for rules and ticks, not for words you must read.
 - Fades in at most 3 hard steps. Motion snaps to whole pixels.
 - Plates have 1 px corner ticks, no full boxes, no rounded corners, no icons from outside src/art.js.
-- Organism pictures in the UI are the real sprites at a whole-number scale.
+- Organism pictures in the UI are never enlarged. Beside words: the sprite itself. In the notebook and on cards: the partner painted at that size with lines of 1 px (`PLATES` in src/art.js). A small species is shown as many at once, at the size they have in the water (`herd` in src/ui.js). A mutation glyph stands in a 1 px ring with ticks.
 
 ## 7. Do / don't
 - DO enlarge a shape before adding a colour. DO keep at least a third of the frame in one tone.
@@ -84,7 +85,7 @@
 
 ## 9. How the picture is built (for whoever adds things)
 - **Lamp**: src/shaders.js traces from every pixel to your nucleus through the tile map. Water picks one of 4 tones (one step at 55% of the radius, one at its end); matter in between gives a hard shadow; the first 9 px of matter facing you gets the lit crust. Biofilm lets light through.
-- **Contours** are smoothed from the 4 px grid. The mask of the big effects (section 10) is a 512 x 256 texture of 2 px blocks. New tile types need one row in `MATS` (src/pal.js); an unknown type gets the stratum rock look.
+- **Contours** are smoothed from the 4 px grid. So are pools, oxygen, floc and the seam between two kinds of matter. The script paints the big effects (section 10) into a coarse mask of 512 x 256 blocks of 2 px; `SHARP` in src/shaders.js draws that mask again on the pixel grid before anything reads it, so no block ever reaches the screen. New tile types need one row in `MATS` (src/pal.js); an unknown type gets the stratum rock look.
 - **Small lights** (vents, flash, your own light bacterium) speak the same 4 tones in the terrain shader. The brightest wins, nothing adds up. A wild partner has no light: its dashed ring is enough. Call `light(x, y, r)`; at most 14 per frame.
 - **Exit**: a pale shaft of water with rising streaks up to the opening. It is the only water that may go beyond the 4 tones, and nothing else may use it.
 - **Swarm**: all black edges first, all bodies second, so a crowd is one shape. From 5 small threats in a 16 px square on, only heads are drawn, and at most 4 per square: the rest is hidden behind them anyway. Food lies under whatever hunts there.
@@ -108,20 +109,20 @@ The user lifted the old ban on particles and screen-wide moments. Taste did not 
 | flash | shockwave: block, then a torn front that hollows out | 60, 14 | 110, 20 | 210, 30 |
 | cloud, field | stays: thick rim, stained inside, a wave each time it bites | 30 | 65 | 130 |
 | hunter | burst where it hits | 12 | 34 | 80 |
-| thread | jagged bolts with square nodes | 2 px | 4 px | 7 px |
+| thread | jagged bolts with lumps where they end | 2 px | 4 px | 7 px |
 | dash | the strip you travelled | 26 ticks | 44 | 80 |
 
 | Payload (`ink`) | Ink | Texture | Outline of a burst |
 |---|---|---|---|
 | none | bone | flat | rough |
 | tox | violet | moving diagonal hatch | saw teeth |
-| lit | pale line on near black | survey crosses, 13 blocks apart | twelve hard rays |
+| lit | pale line on near black | survey crosses, 26 px apart | twelve hard rays |
 | ox | cyan | hollow bubbles, rising | lobes |
 | sul | olive | smoke bands | billows |
 | sug | ochre | crystal facets | hexagon |
 | gro | leaf green | veins | six leaves |
 
-**Order of a blow:** 2 ticks solid bone block, then a bright front (4, 8 or 14 px) with a black edge in front of it, the textured body behind it, a hole that eats it from the middle, a stain, gone. Blocks are 2 px and lie on the world, so nothing crawls. Rock stops it, casts a hard shadow in it, and its crust takes the ink: a blast draws the cave. A pulse that rolls out has its front exactly where the damage is.
+**Order of a blow:** 2 ticks solid bone block, then a bright front (4, 8 or 14 px) with a black edge in front of it, the textured body behind it, a hole that eats it from the middle, a stain, gone. Edges are torn by single pixels, textures are worked out per pixel, and both lie on the world, so nothing crawls. Rock stops it, casts a hard shadow in it, and its crust takes the ink: a blast draws the cave. A pulse that rolls out has its front exactly where the damage is.
 
 **Danger always wins.**
 1. Everything large is painted by the terrain shader, below every membrane and every threat. Only harpoon tips may lie on top.
@@ -132,9 +133,9 @@ The user lifted the old ban on particles and screen-wide moments. Taste did not 
 
 **The body shows the build** (`stack()`): every kind of guest grows its own organ through the membrane. Harpoon cells: barbed spears that pull back when they fire. Spirochaetes: whips. Kappa: violet warts. Hunters: ochre launch tubes. Sulfur oxidisers: olive tubes. Cyanobacteria: green chains. Fungus: branching threads. Light: rays. Nitrogen fixers: pink nodules. More of a kind = longer, thicker, more of them. Five harpoon cells are a sea urchin. Thicker Membrane is a thicker white line.
 
-**A gain is told by the thing you gained**: its glyph as one huge flat stamp in the water, twice as wide as you, for 54 ticks, with a front that pushes the water away. A new tier: larger. A syntrophy: both glyphs slide in from the sides and ochre bolts join them. A third-level combination: three stamps and a full-screen blow.
+**A gain is told by the thing you gained**: the partner itself as one huge flat stamp in the water (its plate, with lines five times as thick), twice as wide as you, for 54 ticks, with a front that pushes the water away. A new tier: larger. A syntrophy: both glyphs slide in from the sides and ochre bolts join them. A third-level combination: three stamps and a full-screen blow.
 
-**Kills**: 2 ticks bone block, then a splat in the ink that killed it, and dark pieces thrown the way it was struck. Small life gets a small splat; above 36 effects at once only the pieces.
+**Kills**: 2 ticks bone block, then a splat in the ink that killed it, and dark pieces thrown the way it was struck. A piece is a small chip with broken corners (`R.chip`), a round part is a bead (`R.bead`), never a square. Small life gets a small splat; above 36 effects at once only the pieces.
 - New empty cell: a bone ring and twelve black-edged bars pushed outward from the whole body. Lost cell: a ragged bone splat with shards, 34 ticks.
 - Flashes, FULL: bigger, slower, heavier. The effects layer has a memory (`settle` in view-fx.js): overlapping blasts are one shape, a covered point stays covered at least 24 ticks, and a new blast only pushes the outline. The first ink stays; a heavy blast may repaint once in 45 ticks. Two exceptions: toxin is the ground, any other ink may lie on it and it never takes the place back; and where a shape has worn down to a stain, the next blast brings its own ink. Only the outline is bright, the inside is dark texture. Bone blocks stay guarded.
 - A body turns white from a hit at most once in 35 ticks. The camera lurches, it never rattles. Light from a large pulse at most once in 90 ticks.
@@ -167,7 +168,7 @@ These are told with the shapes that are already there: outline, waist, segments,
 | **Hit on you**, 6 | The struck cell is pushed in 5 px and the outline is blank there for about 8 px either side. |
 | **Dash**, 10 | The body is up to 24% longer along the way it goes, and 12% narrower. |
 | **A partner feeds a partner**, 31 | A square packet in the ink of what is handed over runs from giver to taker in 17 ticks with a line behind it, then the taker's ring holds that ink for 14. The first time the packet and the ring are heavier. `view.chain({ a, b, pool }, strong)`. |
-| **Ignition** (dash from brine into oxygen), 12 | Full size at once: a torn bone shape with a pale cyan edge, in blocks of 2 px, behind every body so you and the threats stand black against it. Hollow at 4, cyan rags at 7, gone at 12, then olive sulfur grains fall. The terrain shader draws it on open water only; rock is not painted, but water behind a wall is, because the damage passes through rock too. Shape is never an even star. |
+| **Ignition** (dash from brine into oxygen), 12 | Full size at once: a torn bone shape with a pale cyan edge, behind every body so you and the threats stand black against it. Hollow at 4, cyan rags at 7, gone at 12, then olive sulfur grains fall. The terrain shader draws it on open water only; rock is not painted, but water behind a wall is, because the damage passes through rock too. Shape is never an even star. |
 | **Scorched cell**, 90 | Soot with an olive crust; the organelle returns in three steps. |
 | **T4 fight** | The camera sits 54 px above you, so the whole phage fits, and stays there until it has come apart. |
 
@@ -206,3 +207,12 @@ Every stratum is seen through its own microscope. The colours are in `lens` (src
 ### What animals do to the water
 
 `dart` needles, `glass` scales, `squirt` jet, `land` ring of dashes (`acts()` in view-fx.js). Each reaches as far as its rule does. Bone and water colours, never vermilion, never drawn over your body. REDUCED: fewer pieces, no black edge.
+
+### The pixel grid: how it is kept (round 7)
+
+- `node tools/perf/grid.mjs <before> <after> [folder]` counts corners where both edges are 2 px or longer. In a contour on the grid at least one of the two is 1 px. Words and right angles count too, so compare, do not aim at 0. The folder gets a map: yellow = coarse corner, orange = stair, red = square.
+- Do not call `R.draw` with a scale. Paint a larger sprite, as `hunter2` and `harpoon2` are.
+- Do not test a tile type in the terrain shader straight from the 4 px tile: use `occ`, `soft`, `pool`, `gas` or `blend`.
+- The first partner screen shows the world at 1:1, like play. The title comes into focus through soft-cornered flat patches. The short focus mosaic at a new layer keeps its plain blocks on purpose, and so does the studio logo.
+- Marks in the interface may be plain squares: tier boxes, colour keys, meter fills and the packets in the wiring diagram. They are signs in a diagram, not pictures of life or matter.
+- The canvas is always a whole number of CSS pixels (`resize()` in src/gl.js), or the browser stretches one line.

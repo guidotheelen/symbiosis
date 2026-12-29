@@ -9,45 +9,32 @@
 //   node tools/sfx.mjs log '<js>' out.json    record what the real game asks for (g = __game, rec(ticks) runs and records)
 //   node tools/sfx.mjs replay log.json        play such a log: peak, brightness, drops, cost
 //   node tools/sfx.mjs through log.json a,b   does a sound come through that scene? level over everything else, at six moments
+//   node tools/sfx.mjs who log.json          who fills that scene: starts a second, voices at once, share of the energy under and over 200 Hz
 //   node tools/sfx.mjs spec in.wav out.png    spectrogram, 20 Hz to 20 kHz, 80 dB
 //   node tools/sfx.mjs cost                   warm-up as in the game: total, longest step, memory
 //   node tools/sfx.mjs live '<js>' [seconds]  (--cold 1: from the first moment) the real game in real time with its real audio (muted): errors, cost per call
 //   node tools/sfx.mjs audition out.wav       the old and the new version of the effects that matter, with a list of times
 // Options: --src attic/v3-2026-12-27-src/audio.js  --mood vent  --int 0.5  --json out.json  --wav out(.wav or dir)
-import { spawn, execFileSync } from 'child_process'; import fs from 'fs'; import os from 'os'; import path from 'path'; import http from 'http'; import { fileURLToPath } from 'url';
+import { execFileSync } from 'child_process'; import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { browser } from './perf/page.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), SR = 48000, OLD = 'attic/v3-2026-12-27-src/audio.js';
 const pos = [], opt = {}; { const a = process.argv.slice(2); for (let i = 0; i < a.length; i++) if (a[i].startsWith('--')) opt[a[i].slice(2)] = a[++i]; else pos.push(a[i]); }
 const mode = pos.shift(), src = opt.src || 'src/audio.js', dB = v => 20 * Math.log10(Math.max(v, 1e-7)), bare = n => { const b = n.split(':')[0]; return b === 'regrow' ? 'host' : b; };
 
 // ---- a private Chrome with one page ------------------------------------------------------------
-let got = null; const T = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript' };
-const srv = http.createServer((q, r) => {
-  if (q.method === 'POST') { const b = []; q.on('data', d => b.push(d)); q.on('end', () => { got = Buffer.concat(b); r.end('ok'); }); return; }
-  const u = q.url.split('?')[0]; if (u === '/bench') { r.writeHead(200, { 'content-type': 'text/html' }); return r.end('<!doctype html>'); }
-  const f = path.normalize(path.join(root, decodeURIComponent(u).replace(/\/$/, '/index.html'))); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
-  r.writeHead(200, { 'content-type': T[path.extname(f)] || 'text/plain' }); fs.createReadStream(f).pipe(r);
-});
-let run = null, stop = () => {};
+let page = null, run = null, stop = () => {};
 async function chrome(url) {
-  await new Promise(r => srv.listen(0, '127.0.0.1', r));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'symsfx-')), ch = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + dir, '--no-first-run', '--mute-audio', '--window-size=960,540', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-  stop = () => new Promise(done => { ch.kill(); srv.close(); srv.closeAllConnections?.(); setTimeout(() => { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); done(); }, 400); });
-  const ws = await new Promise((ok, no) => { let b = ''; ch.stderr.on('data', d => { b += d; const m = b.match(/ws:\/\/\S+/); if (m) ok(m[0]); }); setTimeout(() => no(new Error('chrome did not start')), 20000); });
-  const tabs = await (await fetch(`http://127.0.0.1:${new URL(ws).port}/json`)).json(), s = new WebSocket(tabs.find(t => t.type === 'page').webSocketDebuggerUrl); await new Promise(r => s.onopen = r);
-  let id = 0; const wait = {}; s.onmessage = m => { const d = JSON.parse(m.data); if (d.id) { wait[d.id]?.(d); delete wait[d.id]; } else if (d.method === 'Runtime.exceptionThrown') console.error('EXCEPTION', d.params.exceptionDetails.exception?.description); };
-  const cmd = (method, params = {}) => new Promise(r => { wait[++id] = r; s.send(JSON.stringify({ id, method, params })); });
-  run = async js => { const r = await cmd('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true, userGesture: true }), x = r.result.exceptionDetails; if (x) throw new Error(x.exception?.description || x.text); return r.result.result?.value; };
-  await cmd('Runtime.enable'); await cmd('Page.enable'); await cmd('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}${url}` }); await new Promise(r => setTimeout(r, 1200));
+  page = await browser(root, { W: 960, H: 540, blank: '/bench' }); stop = page.close; run = js => page.run(`return (${js.trim().replace(/;$/, '')})`);
+  await page.go(url); await new Promise(r => setTimeout(r, 1200));
 }
 // Plays a plan through one engine. Returns interleaved stereo and what it cost.
 async function render(plan, file = src) {
-  got = null; const info = JSON.parse(await run(`(async()=>{ const P=${JSON.stringify(plan)}, {createEngine}=await import('/${file}'), SR=${SR}, ctx=new OfflineAudioContext(2,Math.ceil(P.sec*SR),SR), e=createEngine(ctx,{seed:P.seed||4}); e.setVolume(...(P.vol||[.7,.8]));
+  page.got.length = 0; const info = JSON.parse(await run(`(async()=>{ const P=${JSON.stringify(plan)}, {createEngine}=await import('/${file}'), SR=${SR}, ctx=new OfflineAudioContext(2,Math.ceil(P.sec*SR),SR), e=createEngine(ctx,{seed:P.seed||4}); e.setVolume(...(P.vol||[.7,.8]));
     let i=0, js=0, worst=0; const q=128/SR, pump=t=>{ const a=performance.now(); while(i<P.cues.length&&P.cues[i][0]<=t+.001){ const [at,fn,...x]=P.cues[i++]; if(fn==='play') e.playAt(Math.max(at,t),x[0],x[1]||{}); else e[fn](...x); } if(!P.still) e.run(t,t+.28); const b=performance.now()-a; js+=b; worst=Math.max(worst,b); };
     e.warm(); js=0; worst=0; const ts=new Set(); for(let t=.06;t<P.sec-.05;t+=.06) ts.add(Math.round(t/q)); for(const c of P.cues) if(c[0]>.01&&c[0]<P.sec-.05) ts.add(Math.ceil(c[0]/q)); pump(0);
     for(const k of [...ts].sort((a,b)=>a-b)) ctx.suspend(k*q).then(()=>{ pump(k*q); ctx.resume(); });
     const t0=performance.now(), b=await ctx.startRendering(), ms=performance.now()-t0, L=b.getChannelData(0), R=b.getChannelData(1), o=new Float32Array(L.length*2); for(let k=0;k<L.length;k++){ o[k*2]=L[k]; o[k*2+1]=R[k]; }
     await fetch('/wav',{method:'POST',body:o.buffer}); return JSON.stringify({ms,js,worst,stats:e.stats}); })()`));
-  return { ...info, x: new Float32Array(got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength)) };
+  const got = page.got[0]; return { ...info, x: new Float32Array(got.buffer.slice(got.byteOffset, got.byteOffset + got.byteLength)) };
 }
 function wav(file, x) {
   const h = Buffer.alloc(44), d = Buffer.alloc(x.length * 2); for (let i = 0; i < x.length; i++) d.writeInt16LE(Math.round(Math.max(-1, Math.min(1, x[i])) * 32767), i * 2);
@@ -107,6 +94,8 @@ function face(x) {
   const v = []; for (let j = 0; j < 12; j++) { const at = s + j * 2400, P = at + N < n ? power(x, at) : new Float64Array(N / 2); for (let b = 0; b < 14; b++) v.push(zone(P, 60 * 1.5 ** b, 60 * 1.5 ** (b + 1))); }
   const top = Math.max(...v) || 1, d = v.map(q => Math.max(0, 40 + 10 * Math.log10(q / top + 1e-9))), m = d.reduce((a, b) => a + b) / d.length, c = d.map(q => q - m), l = Math.hypot(...c) || 1; return c.map(q => q / l);
 }
+// How even a run of starts is. Under 0.2 it is a machine gun, 0.5 and up is rain.
+const beat = d => { if (d.length < 12) return ''; const m = d.reduce((a, b) => a + b) / d.length; return `  gap ${(m * 1000).toFixed(0)} ms, uneven ${(Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length) / m).toFixed(2)}`; };
 const show = rows => { console.log('name                      peak   loud  attack  centr  >3k%  >6k%  move   len |  over   low   mid  high | lively'); for (const r of rows) console.log(r.name.padEnd(23), ...[[r.peak, 6, 1], [r.loud, 6, 1], [r.attack, 6, 0], [r.centroid, 6, 0], [r.hi3, 5, 1], [r.hi6, 5, 1], [r.move, 5, 2], [r.len, 5, 2]].map(([v, w, d]) => v.toFixed(d).padStart(w)), '|', ...[r.over, r.low, r.mid, r.high].map(v => v.toFixed(1).padStart(5)), '|', String(r.lively).padStart(4)); };
 const PAUSED = ['draft', 'card'], sheet = () => run(`import('/${src}').then(m=>m.createEngine(new OfflineAudioContext(2,64,44100)).names)`);
 
@@ -223,10 +212,17 @@ try {
         const B = await render({ ...P, cues: [...P.cues.filter(c => c[1] !== 'play' || bare(c[2]) !== bare(n)), ...mine(.0041)].sort((a, b) => a[0] - b[0]) }), r = at.map(t => { const a = Math.round(t * SR), b = a + 2.5 * SR; return against(A.x.subarray(a * 2, b * 2), B.x.subarray(a * 2, b * 2)); });
         console.log(n.padEnd(16), ['over', 'low', 'mid', 'high'].map(k => `${k} ${r.map(q => q[k].toFixed(0).padStart(3)).join(' ')}`).join('  |  '));
       }
+    } else if (mode === 'who') {
+      // No sound is made: the log runs through the engine at 60 ticks a second and every voice it starts is weighed by what is in its buffer.
+      const P = JSON.parse(fs.readFileSync(pos[0])), o = JSON.parse(await run(`(async()=>{ const P=${JSON.stringify(P)}, {createEngine}=await import('/${src}'), e=createEngine(new OfflineAudioContext(2,64,48000),{seed:4}), W=new Map(), by={}; e.warm(); e.tap=[];
+        const weigh=b=>{ let w=W.get(b); if(!w){ let lo=0, hi=0; for(let c=0;c<b.numberOfChannels;c++){ let a=0, z=0; for(const v of b.getChannelData(c)){ a+=.0281*(v-a); z+=.0281*(a-z); lo+=z*z; hi+=(v-z)**2; } } W.set(b,w=[lo/b.numberOfChannels/44100,hi/b.numberOfChannels/44100,b.duration]); } return w; };
+        for(const [t,fn,...x] of P.cues) if(fn==='play') e.playAt(t,x[0],x[1]||{}); else e[fn](...x);
+        for(const [t,n,v,r,b,lean] of e.tap) { const w=weigh(b).slice(); if(lean) w[0]*=.1; const q=by[n]||(by[n]=[0,0,0,0,-9,[],0]); q[0]++; q[6]+=lean?1:0; if(t-q[4]<.4) q[5].push(t-q[4]); q[4]=t; q[1]+=w[0]*v*v/r; q[2]+=w[1]*v*v/r; q[3]+=w[2]/r; } return JSON.stringify(by); })()`)), L = Object.entries(o), lo = L.reduce((a, q) => a + q[1][1], 0), hi = L.reduce((a, q) => a + q[1][2], 0);
+      console.log(`energy a second: under 200 Hz ${dB(Math.sqrt(lo / P.sec)).toFixed(1)}, over ${dB(Math.sqrt(hi / P.sec)).toFixed(1)}`); for (const [n, q] of L.sort((a, b) => b[1][1] + b[1][2] - a[1][1] - a[1][2]).slice(0, +(opt.top || 18))) console.log(n.padEnd(16), (q[0] / P.sec).toFixed(1).padStart(6) + '/s', (q[3] / P.sec).toFixed(1).padStart(5) + ' voices', (100 * q[1] / lo).toFixed(0).padStart(4) + '% low', (100 * q[2] / hi).toFixed(0).padStart(4) + '% rest', q[6] ? `without its deep ${(100 * q[6] / q[0]).toFixed(0)}%` : '', beat(q[5]));
     } else if (mode === 'live') console.log(await run(`(async()=>{ const g=window.__game, {audio}=await import('/src/audio.js'), play=audio.play; let ms=0, worst=0, calls=0, bad=[]; audio.init(); for(let q=0;q<80&&!${opt.cold ? 1 : 0}&&(!audio.engine||audio.engine.bytes()<5.6e7);q++) await new Promise(r=>setTimeout(r,250)); audio.play=function(n,o){ const a=performance.now(); try { play.call(audio,n,o); } catch(e) { bad.push(n+' '+e.message); } const d=performance.now()-a; ms+=d; calls++; worst=Math.max(worst,d); };
       ${pos[0]}; const t0=performance.now(), T=${+(pos[1] || 20)}; while(performance.now()-t0<T*1000){ if(g.G.state==='draft') g.G.sim.pending&&g.run(1); await new Promise(r=>setTimeout(r,100)); } const e=audio.engine; return JSON.stringify({context:e.ctx.state,clock:e.ctx.currentTime.toFixed(1),state:g.G.state,alive:g.G.sim.alive,calls,msPerSecond:(ms/T).toFixed(2),worst:worst.toFixed(2),stats:e.stats,MB:(e.bytes()/1e6).toFixed(0),simMs:g.stat.sim.toFixed(2),drawMs:g.stat.draw.toFixed(2),fps:g.stat.fps.toFixed(0),bad:bad.slice(0,5)}); })()`));
     else if (mode === 'cost') console.log(await run(`(async()=>{ const {createEngine}=await import('/${src}'), t0=performance.now(), e=createEngine(new OfflineAudioContext(2,48000,48000)), made=performance.now()-t0; let sum=0, worst=0, n=0, end=0; e.warm(f=>setTimeout(()=>{ const a=performance.now(); f(); const d=performance.now()-a; sum+=d; n++; worst=Math.max(worst,d); end=performance.now(); },4)); e.setMusic('title',0); const settle=async()=>{ do { await new Promise(r=>setTimeout(r,400)); } while(performance.now()-end<350); }; await settle(); const a={create:made,steps:n,work:sum,longest:worst,seconds:(end-t0)/1000,MB:e.bytes?e.bytes()/1e6:null}; for(const m of ['vent','mat','sediment','soil','leaf']){ e.setMusic(m,0); await settle(); } return JSON.stringify({start:a,afterAllStrata:{work:sum,longest:worst,MB:e.bytes?e.bytes()/1e6:null}}); })()`));
-    else console.log('modes: figures anatomy distinct beds compare plan log replay through spec cost live audition round6');
+    else console.log('modes: figures anatomy distinct beds compare plan log replay who through spec cost live audition round6');
   }
 } catch (e) { console.error(e.message); code = 1; }
 await stop(); process.exit(code);

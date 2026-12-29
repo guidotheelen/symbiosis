@@ -29,7 +29,7 @@ import { rng, hypot } from './px.js';
 export const TW = 304, TH = 368, T = 4, WW = TW * T, WH = TH * T;
 export const W = 0, ROCK = 1, SOFT = 2, DET = 3, SULF = 4, FILM = 5, ROOT = 6, BONE = 7;
 // Moving matter (never solid; body and organisms pass through): acid sulfide brine, oxygen bubble, living microbial mat. Effects on cells live in matter.js.
-export const BRINE = 8, GAS = 9, MAT = 10, fluid = t => t > 7 && t < 11;
+export const BRINE = 8, GAS = 9, MAT = 10;
 // The closed exits: SEAL is the bulk and BIND the last layer. Solid for everybody, nothing but src/seal.js may change them. RUBBLE is what falls off: loose, not food, never in the way.
 export const SEAL = 11, BIND = 12, RUBBLE = 13, sealed = t => t === SEAL || t === BIND;
 // Habitats. FLOC: loose clump of debris, hides small life, tears when dashed through. THREAD: bacterial threads, slow large hunters. Both let everybody through. GLASS: empty shell of a diatom, solid and too hard to digest.
@@ -37,11 +37,13 @@ export const FLOC = 14, THREAD = 15, GLASS = 16;
 const HARD = Uint8Array.from({ length: 256 }, (_, t) => +((t !== W && t !== DET && t < 8) || t === SEAL || t === BIND || t === GLASS));
 export const solid = t => HARD[t] === 1;
 const { floor, sin, cos, abs, min, max, PI } = Math;
+const AT9 = [0, 0, -1, 0, 1, 0, 0, -1, 0, 1, -1, -1, 1, -1, -1, 1, 1, 1];
 export function noise(seed) { const h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(seed, 982451653) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
   const v = (x, y) => { const i = floor(x), j = floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b); return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - w) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * w; };
   const f = (x, y, o = 3) => { let s = 0, a = .5, t = 0; for (let i = 0; i < o; i++) { s += v(x, y) * a; t += a; x *= 2.03; y *= 2.03; a *= .5; } return s / t; };
   // Voronoi: distance to nearest and second nearest feature point, plus a cell id
-  f.vor = (x, y, jit = .9) => { const i = floor(x), j = floor(y); let a = 9, b = 9, id = 0; for (let q = -1; q < 2; q++) for (let p = -1; p < 2; p++) { const dx = i + p + .5 + (h(i + p, j + q) - .5) * jit - x, dy = j + q + .5 + (h(i + p + 91, j + q - 37) - .5) * jit - y, d = hypot(dx, dy); if (d < a) { b = a; a = d; id = h(i + p + 7, j + q + 3); } else if (d < b) b = d; } return [a, b, id]; };
+  f.vor = (x, y, jit = .9) => { const i = floor(x), j = floor(y); let a = 9, b = 9, I = 0, J = 0; for (let k = 0; k < 9; k++) { const X = i + AT9[k * 2], Y = j + AT9[k * 2 + 1], far = b + jit / 2 + 1e-9; if (abs(X + .5 - x) > far || abs(Y + .5 - y) > far) continue; // its own cell first: most of the others are then too far to matter
+    const dx = X + .5 + (h(X, Y) - .5) * jit - x, dy = Y + .5 + (h(X + 91, Y - 37) - .5) * jit - y, d = hypot(dx, dy); if (d < a) { b = a; a = d; I = X; J = Y; } else if (d < b) b = d; } return [a, b, h(I + 7, J + 3)]; };
   return f; }
 export const THROAT = { hw: 11, bot: 14, bind: 5, top: 3 }; // half width and rows of the way out, in tiles
 // The seal of one exit, cut into chunks that belong to the stratum. Lower chunks always go first, so it thins and is never pierced: rows top..bind stay whole until the end.
@@ -112,6 +114,7 @@ function loose(id, { g, r, n, open, main, start, habs }) {
   return threads;
 }
 const BEDS = [[26, 20, .16], [15, 11, .13], [22, 18, .2], [31, 24, .15]]; // sediment beds from the top down: grain width, height, gap
+const col = (o, c) => (o[c - TW] ? 1 : 0) + (o[c] ? 1 : 0) + (o[c + TW] ? 1 : 0);
 export function generate(seed, id, mods = []) {
   const r = rng(seed), n = noise(seed | 0), N = TW * TH, g = new Uint8Array(N), at = (x, y) => y * TW + x, por = mods.includes('porous') ? .06 : 0, calm = id === 'vent' || id === 'mat' ? 44 : 0;
   let vents = []; const seeps = [], sites = [];
@@ -123,7 +126,7 @@ export function generate(seed, id, mods = []) {
   const disc = (x, y, R, t, only) => { for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= R * R + 1 && (only === undefined || get(x + i, y + j) === only)) set(x + i, y + j, t); };
   // ---- 1. base geometry. d runs 0 at the bottom to 1 at the top: every stratum changes as you climb.
   for (let y = 0; y < TH; y++) for (let x = 0; x < TW; x++) {
-    let t = W; const d = 1 - y / TH, wx = x + (n(x * .03, y * .03) - .5) * 34, wy = y + (n(x * .03 + 50, y * .03) - .5) * 34;
+    let t = W; const d = 1 - y / TH, bent = id !== 'soil' && id !== 'leaf', wx = bent ? x + (n(x * .03, y * .03) - .5) * 34 : x, wy = bent ? y + (n(x * .03 + 50, y * .03) - .5) * 34 : y;
     if (id === 'vent') { // massive footings, tall shafts, then hanging shelves of crust
       const Y = TH * .34, c = n(wx * .034, wy > Y ? wy * .013 : Y * .013 - (Y - wy) * .028, 4) + max(0, .2 - d) * .12 - max(0, d - .66) * .04;
       t = c > .53 + por ? ROCK : c > .485 + por ? SOFT : W; if (t === ROCK && abs(n(x * .05 + 80, y * .02, 2) - .5) < .02) t = SULF;
@@ -146,7 +149,7 @@ export function generate(seed, id, mods = []) {
       for (let j = max(0, cy - 1); ok && j <= min(cells.length / gw - 1, cy + 1); j++) for (let i = max(0, cx - 1); ok && i <= min(gw - 1, cx + 1); i++) for (const c of cells[j * gw + i]) if (hypot(c.x - x, c.y - y) < c.R + R + gap) { ok = false; break; } if (!ok) continue; cells[cy * gw + cx].push({ x, y, R });
       const t = rock || r() < .12 ? ROCK : SOFT, c = Math.ceil(R + 1); for (let j = -c; j <= c; j++) for (let i = -c; i <= c; i++) if (hypot(i, j) <= R * (.86 + .28 * n((x + i) * .3, (y + j) * .3, 1)) + .3) set(x + i, y + j, t); } };
     pack(260, 4.6, 5.4, .5, .55, true); pack(4200, 2.9, 3.5, .3, 0, false); pack(6000, 2.4, 2.8, .28, 0, false); }
-  for (let k = 0; k < 2; k++) { const o = g.slice(); for (let y = 2; y < TH - 2; y++) for (let x = 2; x < TW - 2; x++) { let s = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) if (o[at(x + i, y + j)]) s++; if (s < 4) g[at(x, y)] = W; else if (s > 6 && !o[at(x, y)]) g[at(x, y)] = o[at(x, y + 1)] || o[at(x + 1, y)] || SOFT; } }
+  for (let k = 0; k < 2; k++) { const o = g.slice(); for (let y = 2; y < TH - 2; y++) for (let c = at(2, y), e = at(TW - 2, y), l = col(o, c - 1), m = col(o, c); c < e; c++) { const r = col(o, c + 1), s = l + m + r; l = m; m = r; if (s < 4) g[c] = W; else if (s > 6 && !o[c]) g[c] = o[c + TW] || o[c + 1] || SOFT; } }
   // no crumbs of matter: solid masses smaller than m tiles go
   const seen0 = new Uint8Array(N), q0 = new Int32Array(N), sweep = m => { seen0.fill(0); for (let c0 = 0; c0 < N; c0++) if (solid(g[c0]) && !seen0[c0]) { let e = 1; q0[0] = c0; seen0[c0] = 1; for (let k = 0; k < e; k++) for (let z = 0; z < 4; z++) { const c = q0[k] + (z === 0 ? 1 : z === 1 ? -1 : z === 2 ? TW : -TW); if (c >= 0 && c < N && !seen0[c] && solid(g[c])) { seen0[c] = 1; q0[e++] = c; } } if (e < m) for (let k = 0; k < e; k++) g[q0[k]] = W; } };
   sweep(16);

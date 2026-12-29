@@ -12,24 +12,16 @@
 // createEngine(ctx) takes any BaseAudioContext, so tests can render it offline. `audio`, the
 // object the game uses, wraps one engine around a live context.
 
+import { rng, clamp } from './px.js';
 const SR = 44100;             // rate of the pre-drawn buffers; the context resamples them
 const TAU = Math.PI * 2;
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const num = (v, d) => (Number.isFinite(v) ? v : d);
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const db = d => 10 ** (d / 20);
 const ramp = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// Sines from a table, read between its points: error under 4e-7, far below what a buffer can hold of a sound.
+const SINES = Float64Array.from({ length: 4098 }, (_, i) => Math.sin(TAU * i / 4096));
 const mod = (a, n) => ((a % n) + n) % n;
-
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6D2B79F5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 // ---------------------------------------------------------------- drawing sound into arrays
 
@@ -83,19 +75,22 @@ class Canvas {
     if (len <= 0) return;
     // Phase of the fundamental, shared by every partial.
     const phase = new Float64Array(len), k = Math.log(f2 / f), sl = slide || dur;
-    let p = 0, mph = 0;
+    const bend = Math.exp(k / (sl * SR)), fade = Math.exp(-1 / (fmD * SR));      // running products: an exp() for every sample was a third of the work
+    let p = 0, mph = 0, now = f, deepFm = fm;
     for (let i = 0; i < len; i++) {
       const tt = i / SR;
-      let fr = k ? f * Math.exp(k * Math.min(1, tt / sl)) : f;
+      let fr = now;
+      if (k) { if (tt < sl) now *= bend; else now = fr = f2; }
       if (vib) fr *= 1 + vib * Math.sin(TAU * vibHz * tt) * Math.min(1, tt / 0.25);
-      if (fm) { mph += TAU * fr * fmR / SR; fr *= 1 + fm * Math.sin(mph) * Math.exp(-tt / fmD); }
+      if (deepFm > 1e-4) { mph += TAU * fr * fmR / SR; fr *= 1 + deepFm * Math.sin(mph); deepFm *= fade; }
       phase[i] = p += TAU * fr / SR;
     }
     const out = new Float32Array(len);
     for (const [ratio, level, ds] of h) {
       if (Math.max(f, f2) * ratio > SR * 0.42) continue;
       const e = this._env(len, a, hold, d * ds);
-      for (let i = 0; i < len; i++) if (e[i] !== 0) out[i] += Math.sin(phase[i] * ratio) * level * e[i];
+      const turn = ratio * 4096 / TAU;
+      for (let i = 0; i < len; i++) if (e[i] !== 0) { const x = phase[i] * turn, j = x | 0, a = SINES[j & 4095]; out[i] += (a + (SINES[(j & 4095) + 1] - a) * (x - j)) * level * e[i]; }
     }
     if (am) for (let i = 0; i < len; i++) out[i] *= 1 - am * (0.5 + 0.5 * Math.sin(TAU * amHz * i / SR));
     this._add(s0, out, amp, pan);
@@ -181,8 +176,9 @@ class Canvas {
     return this;
   }
 
-  // Scale so the loudest 50 ms window sits at `level` dBFS RMS; peaks stay under 0.9.
-  level(level) {
+  // Scale so the loudest 50 ms window sits at `level` dBFS RMS; peaks stay under 0.9. `soft` rounds
+  // off up to 3.5 dB of peak instead of turning everything down.
+  level(level, soft) {
     this.render();
     const w = Math.min(Math.floor(0.05 * SR), this.n);
     let best = 0, peak = 0;
@@ -195,8 +191,11 @@ class Canvas {
       }
       for (let i = 0; i < this.n; i++) { const v = Math.abs(c[i]); if (v > peak) peak = v; }
     }
-    const g = Math.min(db(level) / Math.sqrt(best / w || 1), 0.9 / (peak || 1));
-    for (const c of this.ch) for (let i = 0; i < this.n; i++) c[i] *= g;
+    const g = Math.min(db(level) / Math.sqrt(best / w || 1), (soft ? 1.35 : 0.9) / (peak || 1)), round = soft && g * peak > 0.9;
+    for (const c of this.ch) for (let i = 0; i < this.n; i++) {
+      const v = c[i] *= g, a = v < 0 ? -v : v;
+      if (round && a > 0.5) { const q = 0.5 + 0.4 * Math.tanh((a - 0.5) / 0.4); c[i] = v < 0 ? -q : q; }
+    }
     return this;
   }
 
@@ -210,7 +209,6 @@ class Canvas {
 // Partials as [ratio, amplitude, decay scale].
 const PURE = [[1, 1, 1]];
 const GLASS = [[1, 1, 1], [1.003, 0.4, 0.9], [2.756, 0.16, 0.45], [5.404, 0.06, 0.2]];
-const BOWED = [[1, 1, 1], [2, 0.42, 1], [3, 0.3, 1], [4, 0.12, 1], [5, 0.09, 1], [7, 0.04, 1]];
 const DEEP = [[1, 1, 1], [2, 0.9, 1], [3, 0.6, 0.9], [4, 0.36, 0.8], [5, 0.2, 0.7], [6, 0.1, 0.6]];
 const SHELL = [[1, 1, 1], [2.42, 0.5, 0.5], [4.1, 0.28, 0.3], [6.7, 0.12, 0.15]];
 
@@ -219,13 +217,17 @@ const SHELL = [[1, 1, 1], [2.42, 0.5, 0.5], [4.1, 0.28, 0.3], [6.7, 0.12, 0.15]]
 // is a creak (slipping and sticking), a shell is a click with a hollow behind it. An effect that
 // matters has four parts: a click under 3 ms, a body, something that moves, a tail.
 //
-// gap: least seconds between two starts. max: voices of this name at once. lvl: loudness (dB RMS).
+// gap: least seconds between two starts, or [least, most]: drawn anew each time, so that a flood of requests falls like rain and not like a machine. max: voices of this name at once. lvl: loudness (dB RMS).
 // key: follow the music's key. 1 resamples, which also stretches time; 2 draws the sound afresh in
 //   that key, for sounds that must land on a picture. Offsets written x / 60 are game ticks.
 // tire: [factor, floor, seconds] each repeat plays softer, down to the floor, and recovers.
 // hush: sounds this one covers for a moment.
 // front: skips the crowd's compressor, and the crowd drops back for this many seconds (to `dip`).
 // must: a warning, a loss or a gift. Never turned away because the water is full.
+// alarm: danger. Pushes aside everything else, the good news too, and frightens the music by this much (0 to 1).
+// small: a crumb of the crowd. It is only heard while fewer than this many busy voices sound, so that weapons find a place.
+// sub: it has a blow in the deep, light (1) to heavy (3). Within 0.3 s of one that weighs as much or more it goes without, so that the first one lands.
+// round: a sharp start does not cost the body its weight: up to 3.5 dB of it is rounded off.
 // air: decibels added above 2 kHz (default 5). wet: feed the reverb. vars: takes to alternate. jit: random pitch.
 // duck: seconds the music steps back (to duckTo, default 0.5). busy: may fire hundreds of times a second.
 // mood: drawn when that music (one or more, with spaces) is asked for, not at the start. part: a layer, played by `then`.
@@ -236,6 +238,7 @@ const WET = [[1, 1, 1], [2, 0.42, 0.5], [3.01, 0.24, 0.32], [5.4, 0.13, 0.16], [
 const REED = [[1, 1, 1], [2, 0.7, 0.9], [3, 0.55, 0.8], [4, 0.36, 0.7], [5, 0.3, 0.6], [7, 0.18, 0.5], [9, 0.1, 0.4], [12, 0.05, 0.3]];
 const ICE = [[1, 1, 1], [2.76, 0.4, 0.5], [5.4, 0.26, 0.3], [8.93, 0.16, 0.18], [13.3, 0.08, 0.1]];
 
+const side = i => (i % 2 ? 1 : -1);
 // A click: a puff of high noise, gone in a few milliseconds. The ear finds the start by this.
 const tick = (c, t = 0, amp = 1, f = 3600, pan = 0) => c.noise({ t, f, q: 0.7, dur: 0.02, a: 0.0003, d: 0.0022, amp, pan });
 // A note with a wet front: struck, with a bubble of the same pitch inside it.
@@ -259,6 +262,13 @@ const open = (c, t, dur, amp, k = 0) => {                // brighter and wider u
   [79, 84, 88, 91].forEach((m, i) => c.tone({ t: t + i * dur * 0.09, f: hz(m + k + (i % 2 ? 0.05 : -0.05)), dur: dur * (1 - i * 0.09), a: dur * 0.4, d: dur * 0.13, h: ICE, amp: amp * (0.3 + i * 0.05), pan: (i % 2 ? 1 : -1) * (0.6 + i * 0.12) }));
   return c;
 };
+// A field of cilia: two bands of fine hiss that beat, a little apart, one on each side. Alive, bright, without a pitch.
+const cilia = (c, t, dur, amp, lo = 3400, hi = 6400, beat = 21) => {
+  for (const p of [-0.85, 0.85]) c.noise({ t, F: p < 0 ? [lo, hi, lo * 1.2] : [hi * 0.8, lo, hi], q: 1.7, dur, a: dur * 0.25, d: dur * 0.2, amp, am: 0.92, amHz: beat * (1 + p * 0.12), pan: p });
+  return c;
+};
+// A blow after drive(): the crack is laid over the flattened body, so that it stands out of it.
+const crack = (c, t, amp, f = 3200) => c.noise({ t, type: 'hp', f: f * 0.6, dur: 0.012, a: 0.0002, d: 0.0018, amp: amp * 1.3 }).noise({ t, F: [f * 1.8, f], q: 0.8, dur: 0.04, a: 0.0003, d: 0.007, amp });
 const spray = (c, t, dur, n, lo, hi, amp = 0.5, wide = 0.7) => {
   for (let i = 0; i < n; i++) {
     const u = (i + c.rnd() * 0.8) / n;
@@ -284,9 +294,10 @@ function answers(say, n, t) {
 // Stacked attacks: the plain sound stays, the ink it carries lays one thing over it, each tier another.
 const INK = ['tox', 'lit', 'ox', 'sul', 'sug', 'gro'];
 const inks = (say, words, v = 1, t = 0.012) => { for (const w of words) if (INK.includes(w)) say('ink_' + w, t, v); };
-function stack(say, w, n, words) {
+const REGISTER = { harpoon: 5, whip: 2, toxin: -3, swarm: 7, flash: 3, web: 6, blast: -4, burn: -2, vent: -6 };   // semitones: whose blow it is
+function stack(say, w, n, words, who) {
   inks(say, words, 0.85 + n * 0.08);
-  for (let i = 1; i <= Math.min(3, n); i++) say('up' + i, i > 1 ? 0.015 : 0, 0.7 + 0.1 * n);
+  for (let i = 1; i <= Math.min(3, n); i++) say('up' + i, i > 1 ? 0.015 : 0, 0.7 + 0.1 * n, REGISTER[who] || 0);
 }
 
 const SFX = {
@@ -294,15 +305,17 @@ const SFX = {
   eat: { busy: 1, gap: 0.042, max: 6, lvl: -25, dur: 0.16, vars: 4, key: 1, wet: 1, air: 7,              // a bite: snap, gulp, note
     draw: (c, v) => tick(c, 0, 2.6, 3400 + v * 400).tone({ f: hz(84), dur: 0.15, a: 0.001, d: 0.022, amp: 0.8, h: [[1, 1, 1], [2, 0.5, 0.6], [3.01, 0.42, 0.45], [5.4, 0.22, 0.25]] })
       .bubble({ f: 620 + v * 90, up: 2.6, d: 0.014, amp: 0.9 }).bubble({ t: 0.036 + v * 0.006, f: 1900 + v * 260, up: 1.2, d: 0.009, amp: 0.9 }) },
-  hit: { busy: 1, gap: 0.05, max: 3, lvl: -27, dur: 0.09, vars: 5, jit: 0.16, tire: [0.96, 0.6, 2.5],
-    draw: (c, v) => tick(c, 0, 1.3, 2900 + v * 350).tone({ f: 330 + v * 28, f2: 130, slide: 0.025, dur: 0.085, a: 0.0006, d: 0.017, h: WET })
-      .noise({ f: 1500 - v * 90, f2: 500, q: 1.2, dur: 0.045, a: 0.0006, d: 0.009, amp: 0.8 }).drive(1.6) },
-  pop: { busy: 1, gap: 0.045, max: 4, lvl: -24, dur: 0.24, vars: 5, jit: 0.14, tire: [0.97, 0.6, 2],
+  hit: { busy: 1, small: 15, gap: [0.055, 0.16], max: 3, lvl: -27, dur: 0.09, vars: 6, jit: 0.12, tire: [0.96, 0.6, 2.5],
+    draw: (c, v) => {                                    // six kinds of skin: soft, taut, plated, slimy, chalk, thick
+      const [f, q, k, w] = [[300, 1500, 1.3, WET], [470, 2300, 1.1, WET], [610, 3300, 1.7, SHELL], [240, 900, 0.7, WET], [820, 4200, 1.5, SHELL], [190, 1200, 1.2, DEEP]][v];
+      tick(c, 0, k, 2600 + q * 0.5).tone({ f, f2: f * 0.42, slide: 0.022, dur: 0.085, a: 0.0006, d: 0.011 + 0.003 * (v % 3), h: w }).noise({ f: q, f2: q * 0.4, q: 1.3, dur: 0.05, a: 0.0006, d: 0.007 + 0.004 * (v % 2), amp: 0.9 });
+      if (v === 3) c.bubble({ t: 0.008, f: 520, up: 1.8, d: 0.011, amp: 0.8 }); c.drive(1.4); } },
+  pop: { busy: 1, small: 17, gap: [0.045, 0.12], max: 4, lvl: -24, dur: 0.24, vars: 5, jit: 0.14, tire: [0.97, 0.6, 2],
     draw: (c, v) => {                                    // the membrane gives, the contents scatter
       tick(c, 0, 1.6, 3800 + v * 200).bubble({ f: 340 + v * 45, up: 2.8, d: 0.026, amp: 1.2 }).noise({ F: [2600, 900, 500], q: 1.4, dur: 0.07, a: 0.0006, d: 0.013, amp: 0.8 });
       spray(c, 0.02, 0.17, 6, 900, 3800, 0.55, 0);
     }, then: (say, w, n) => { if (n > 11) say('burst', 0, clamp(n / 22, 0.5, 1)); } },
-  burst: { part: 1, gap: 0.09, max: 2, lvl: -20, dur: 0.7, vars: 3, jit: 0.1, stereo: 1, wet: 1,         // something large comes apart
+  burst: { sub: 2, part: 1, gap: 0.09, max: 2, lvl: -20, dur: 0.7, vars: 3, jit: 0.1, stereo: 1, wet: 1,         // something large comes apart
     draw: c => { pop(c, 0, 1.1, 190); c.noise({ F: [1800, 500, 260], q: 2.2, dur: 0.3, a: 0.004, d: 0.06, amp: 1.2, am: 0.7, amHz: 34 }); spray(c, 0.04, 0.55, 18, 350, 2900, 0.9); c.drive(1.8); } },
   harpoon: { busy: 1, gap: 0.07, max: 3, lvl: -26, dur: 0.17, vars: 4, jit: 0.1, tire: [0.97, 0.65, 3], then: stack,
     draw: (c, v) => tick(c, 0, 1.4, 5200).noise({ F: [5200, 2600 + v * 200, 700], q: 2.4, dur: 0.055, a: 0.001, d: 0.02 })           // spring, thread, thud
@@ -317,15 +330,17 @@ const SFX = {
       c.tone({ f: 311, f2: 294, dur: 0.3, a: 0.01, d: 0.07, amp: 0.3, h: WET }).tone({ f: 330, f2: 300, dur: 0.3, a: 0.01, d: 0.07, amp: 0.3, h: WET });
       spray(c, 0.03, 0.34, 9, 1300, 4600, 0.4, 0);
     } },
-  dig: { busy: 1, gap: 0.055, max: 4, lvl: -28, dur: 0.16, vars: 6, jit: 0.16, tire: [0.985, 0.5, 1.5],
+  dig: { busy: 1, small: 11, gap: [0.05, 0.12], max: 4, lvl: -28, dur: 0.16, vars: 6, jit: 0.16, tire: [0.985, 0.5, 1.5],
     draw: (c, v) => { grit(c, 0, 0.12, 8, 700, 4200, 0.9, 0); c.bubble({ f: 480 + v * 70, up: 0.8, d: 0.009, amp: 0.25 }); } },
-  phage: { busy: 1, gap: 0.045, max: 3, lvl: -30, dur: 0.09, vars: 4, jit: 0.12, tire: [0.97, 0.6, 2],   // a needle, and what it leaves
+  phage: { busy: 1, small: 11, gap: [0.045, 0.12], max: 3, lvl: -30, dur: 0.09, vars: 4, jit: 0.12, tire: [0.97, 0.6, 2],   // a needle, and what it leaves
     draw: (c, v) => tick(c, 0, 1, 5200).tone({ f: 2900 + v * 260, f2: 1300, slide: 0.03, dur: 0.08, a: 0.0006, d: 0.011, h: [[1, 1, 1], [1.41, 0.5, 0.6]] }).bubble({ t: 0.014, f: 700, up: -0.4, d: 0.012, amp: 0.5 }) },
   swarm: { busy: 1, gap: 0.09, max: 3, lvl: -27, dur: 0.26, vars: 4, jit: 0.14, tire: [0.96, 0.55, 2.5], then: stack,
     draw: (c, v) => tick(c, 0.03, 0.7, 4000).creak({ dur: 0.2, r0: 70 + v * 9, r1: 150, f: 1500 + v * 160, f2: 2800, q: 5, a: 0.02, d: 0.05 }).tone({ f: 128 + v * 8, f2: 190, dur: 0.2, a: 0.02, d: 0.05, amp: 0.5, h: REED, am: 0.7, amHz: 40 + v * 5 }) },
   // The lead-up to a new partner: a wet knock on the membrane that climbs, tightens and brightens.
-  exchange: { busy: 1, gap: 0.06, max: 4, lvl: -20, dur: 0.17, vars: 2, key: 1, wet: 1,
-    draw: (c, v) => c.bubble({ f: hz(67), up: 1.6, d: 0.024 }).tone({ f: hz(67), dur: 0.16, a: 0.001, d: 0.034, h: WET, amp: 0.9 }).noise({ f: v ? 4600 : 3700, q: 1, dur: 0.01, a: 0.0003, d: 0.002, amp: 0.7 }).bubble({ t: 0.048, f: hz(v ? 86 : 81), up: 0.6, d: 0.009, amp: 0.45 }) },
+  exchange: { busy: 1, gap: 0.06, max: 4, lvl: -20, dur: 0.17, vars: 3, key: 1, wet: 1,
+    draw: (c, v) => {                                    // a knock on the membrane, the skin squeaks, a drop goes over
+      tick(c, 0, 2.2, 4300 + v * 500).bubble({ f: hz(67), up: 1.8, d: 0.022, amp: 0.9 }).tone({ f: hz(67), dur: 0.15, a: 0.0008, d: 0.026, h: ICE, amp: 0.8 });
+      c.creak({ t: 0.03, dur: 0.075, r0: 300, r1: 620, f: 2500 + v * 350, f2: 4300, q: 4, a: 0.03, d: 0.016, amp: 0.75 }).bubble({ t: 0.056, f: hz([81, 86, 84][v]), up: 0.9, d: 0.01, amp: 0.9 }).noise({ t: 0.056, f: 5600, q: 1, dur: 0.012, a: 0.0003, d: 0.002, amp: 0.9 }); } },
   inhale: { part: 1, gap: 1.2, max: 1, lvl: -25, dur: 0.95, stereo: 1, wet: 1,                           // the membrane opens and pulls the guest in
     draw: c => c.creak({ dur: 0.93, r0: 14, r1: 95, f: 500, f2: 2100, q: 5, a: 0.8, d: 0.02, pan: -0.3 }).noise({ F: [240, 700, 3400], q: 2.6, dur: 0.93, a: 0.88, d: 0.012, amp: 0.8, pan: 0.3 }) },
 
@@ -333,20 +348,20 @@ const SFX = {
   move: { must: 1, gap: 0.03, max: 2, lvl: -24, dur: 0.06, vars: 3, jit: 0.04,
     draw: (c, v) => tick(c, 0, 0.9, 4400 + v * 300).tone({ f: 980 + v * 30, f2: 820, dur: 0.05, a: 0.0006, d: 0.008, h: WET }) },
   select: { must: 1, gap: 0.05, max: 2, lvl: -23, dur: 0.7, key: 1, wet: 1, stereo: 1,
-    draw: c => { pop(c, 0, 0.5, 420); drop(c, 0.004, 60, 0.7, -0.2, 0.09); drop(c, 0.06, 67, 0.8, 0, 0.11); drop(c, 0.115, 79, 0.5, 0.2, 0.12, ICE); } },
+    draw: c => { tick(c, 0, 2, 3800).tone({ f: 540, f2: 505, dur: 0.1, a: 0.0005, d: 0.015, h: SLATE, amp: 1 }); tick(c, 0.045, 1.2, 5000, 0.3); shine(c, 0.05, 74, 0.6, 0.2, 0.09); } },
   card: { must: 1, gap: 0.05, max: 3, lvl: -23, dur: 0.8, key: 1, wet: 1, stereo: 1,
     draw: c => { c.noise({ F: [700, 1800, 5200], q: 1.4, dur: 0.075, a: 0.06, d: 0.006, amp: 0.8 }); tick(c, 0.07, 2, 3000).bubble({ t: 0.07, f: 330, up: 2, d: 0.03 }); drop(c, 0.072, 67, 0.7, -0.3); drop(c, 0.13, 72, 0.6, 0.3, 0.14, ICE); } },
   label: { must: 1, gap: 0.03, max: 3, lvl: -25, dur: 0.12, vars: 3, jit: 0.06,
     draw: (c, v) => { tick(c, 0, 1.2, 3900 + v * 300); tick(c, 0.03, 0.8, 2600).tone({ t: 0.03, f: 620 + v * 40, f2: 560, dur: 0.08, a: 0.0006, d: 0.012, h: SHELL, amp: 0.6 }); tick(c, 0.075, 0.7, 5000); } },
 
   // --- the body
-  hurt: { gap: 0.12, max: 2, lvl: -15.5, dur: 0.55, vars: 3, jit: 0.05, must: 1, front: 0.2, dip: 0.42,
-    draw: (c, v) => tick(c, 0, 2.4, 2700).noise({ F: [3400, 900, 300], q: 1, dur: 0.16, a: 0.0006, d: 0.028, amp: 1.7 }).tone({ f: 190 + v * 8, f2: 66, slide: 0.07, dur: 0.3, a: 0.0008, d: 0.065, h: DEEP, amp: 1.1 })
-      .tone({ f: 466, f2: 415, dur: 0.45, a: 0.003, d: 0.075, amp: 0.45, fm: 2.4, fmR: 1.41, fmD: 0.09, h: WET }).tone({ f: 494, f2: 415, dur: 0.45, a: 0.003, d: 0.075, amp: 0.4, h: WET }).drive(2) },
-  celllost: { gap: 0.2, max: 2, lvl: -17, dur: 1.7, wet: 1, stereo: 1, duck: 0.8, must: 1, front: 0.6, dip: 0.4,
+  hurt: { round: 1, alarm: 0.3, gap: 0.12, max: 2, lvl: -15.5, dur: 0.55, vars: 3, jit: 0.05, must: 1, front: 0.24, dip: 0.36, duck: 0.25, duckTo: 0.6,
+    draw: (c, v) => tick(c, 0, 2.4, 2700).noise({ F: [3400, 900, 300], q: 1, dur: 0.16, a: 0.0006, d: 0.024, amp: 1.5 }).tone({ f: 190 + v * 8, f2: 66, slide: 0.07, dur: 0.3, a: 0.0008, d: 0.055, h: DEEP, amp: 1 })
+      .tone({ f: 466, f2: 415, dur: 0.5, a: 0.003, hold: 0.03, d: 0.09, amp: 0.8, fm: 2.4, fmR: 1.41, fmD: 0.09, h: WET }).tone({ f: 494, f2: 415, dur: 0.5, a: 0.003, hold: 0.03, d: 0.09, amp: 0.75, h: ICE }).drive(1.8).creak({ dur: 0.12, r0: 380, r1: 140, f: 3300 + v * 200, f2: 1700, q: 4, a: 0.0006, d: 0.035, amp: 0.8 }) },
+  celllost: { round: 1, alarm: 0.7, gap: 0.2, max: 2, lvl: -17, dur: 1.7, wet: 1, stereo: 1, duck: 0.8, must: 1, front: 0.6, dip: 0.4,
     draw: c => {                                         // it tears, empties and falls away
       tick(c, 0, 2.4, 3000).creak({ dur: 0.26, r0: 190, r1: 40, f: 2600, f2: 800, q: 4, a: 0.002, d: 0.09, amp: 1.7 });
-      c.tone({ f: 150, f2: 48, slide: 0.12, dur: 0.5, a: 0.001, d: 0.1, h: DEEP, amp: 1.2 }); spray(c, 0.1, 1, 22, 350, 2600, 0.7);
+      c.tone({ f: 150, f2: 48, slide: 0.12, dur: 0.5, a: 0.001, d: 0.1, h: DEEP, amp: 1.4 }); snap(c, 0, 1.2); grit(c, 0.02, 0.6, 26, 2200, 6000, 0.9, 0.9); spray(c, 0.1, 1, 22, 350, 2600, 0.7);
       c.tone({ t: 0.05, f: 416, f2: 104, slide: 0.95, dur: 1.5, a: 0.01, d: 0.28, h: REED, amp: 0.55, pan: -0.35 }).tone({ t: 0.05, f: 440, f2: 105.4, slide: 1.1, dur: 1.5, a: 0.01, d: 0.28, h: REED, amp: 0.5, pan: 0.35 });
     } },
   dash: { gap: 0.08, max: 2, lvl: -22, dur: 0.46, vars: 3, jit: 0.07,                                    // a jet, and the bubbles it leaves
@@ -355,9 +370,9 @@ const SFX = {
     draw: (c, v) => tick(c, 0, 2.2, 2300).tone({ f: 233 + v * 9, f2: 175, slide: 0.03, dur: 0.1, a: 0.001, d: 0.016, h: SHELL }).tone({ t: 0.05, f: 196, f2: 165, slide: 0.03, dur: 0.06, a: 0.001, d: 0.013, h: SHELL, amp: 0.6 }) },
   dashready: { gap: 0.4, max: 1, lvl: -31, dur: 0.16, vars: 2, jit: 0.03, tire: [0.8, 0.4, 14],
     draw: (c, v) => c.bubble({ f: 620 + v * 40, up: 2, d: 0.018 }).bubble({ t: 0.05, f: 1240, up: 0.8, d: 0.016, amp: 0.8 }).noise({ t: 0.05, f: 5200, q: 1, dur: 0.01, a: 0.0004, d: 0.002, amp: 0.5 }) },
-  low: { gap: 1, max: 1, lvl: -16, dur: 0.9, must: 1, air: 9, front: 0.6, dip: 0.4, tire: [0.93, 0.75, 30],
+  low: { round: 1, alarm: 0.4, gap: 1, max: 1, lvl: -16, dur: 0.9, must: 1, air: 9, front: 0.6, dip: 0.4, tire: [0.93, 0.75, 30],
     draw: c => {
-      for (const [t, a] of [[0, 1], [0.24, 0.7]]) tick(c, t, 1.8 * a, 2800).tone({ t, f: 175, f2: 82, slide: 0.1, dur: 0.3, a: 0.002, d: 0.05, h: DEEP, amp: a }).tone({ t, f: 784, f2: 587, slide: 0.2, dur: 0.3, a: 0.002, d: 0.06, h: WET, amp: 0.7 * a });
+      for (const [t, a] of [[0, 1], [0.24, 0.7]]) tick(c, t, 2.6 * a, 3600).creak({ t, dur: 0.09, r0: 340, r1: 130, f: 3300, f2: 2300, q: 4, a: 0.0006, d: 0.025, amp: 1.3 * a }).tone({ t, f: 175, f2: 82, slide: 0.1, dur: 0.3, a: 0.002, d: 0.05, h: DEEP, amp: a }).tone({ t, f: 784, f2: 587, slide: 0.2, dur: 0.3, a: 0.002, d: 0.06, h: WET, amp: 0.7 * a });
       c.noise({ t: 0.3, F: [900, 2000, 500], q: 3, dur: 0.55, a: 0.1, d: 0.1, amp: 0.4 });
     } },
   shock: { gap: 0.2, max: 2, lvl: -21, dur: 0.6, key: 1, must: 1,
@@ -382,15 +397,15 @@ const SFX = {
   // --- symbiosis. A new cell is the best thing that can happen: the membrane closes round the
   // newcomer (tick 0), the body sings three notes, the newcomer answers in its own voice, and
   // then every few cells you have adds one more.
-  host: { gap: 0.2, max: 2, lvl: -16, dur: 2.1, key: 1, wet: 1, stereo: 1, duck: 1.4, duckTo: 0.3, front: 0.9, dip: 0.35, must: 1,
+  host: { round: 1, gap: 0.2, max: 2, lvl: -14.5, dur: 2.1, key: 1, wet: 1, stereo: 1, duck: 1.4, duckTo: 0.3, front: 0.9, dip: 0.35, must: 1,
     draw: c => {
-      snap(c, 0, 1.5); pop(c, 0, 0.95, 270); snap(c, 0.055, 0.45); c.noise({ F: [1400, 4600, 2000], q: 2.4, dur: 0.22, a: 0.03, d: 0.05, amp: 0.7, am: 0.6, amHz: 32, pan: 0.3 }); spray(c, 0.03, 0.55, 18, 1100, 4200, 0.6, 0.95);
+      snap(c, 0, 1.3); pop(c, 0, 0.95, 270); snap(c, 0.055, 0.45); c.tone({ f: 164, f2: 58, slide: 0.09, dur: 0.6, a: 0.0008, d: 0.12, h: DEEP, amp: 1.25 }); cilia(c, 0.3, 1.3, 0.5); c.noise({ F: [1400, 4600, 2000], q: 2.4, dur: 0.22, a: 0.03, d: 0.05, amp: 0.7, am: 0.6, amHz: 32, pan: 0.3 }); spray(c, 0.03, 0.55, 18, 1100, 4200, 0.6, 0.95);
       [[0.09, 67, -0.55], [0.17, 72, 0.55], [0.25, 79, -0.3]].forEach(([t, m, p], i) => shine(c, t, m, 0.75 + i * 0.12, p, 0.13 + i * 0.03));
       c.tone({ t: 0.06, f: hz(48), dur: 1.6, a: 0.05, hold: 0.4, d: 0.28, h: REED, amp: 0.2, pan: -0.6 }).tone({ t: 0.06, f: hz(55.4), f2: hz(55), slide: 0.3, dur: 1.6, a: 0.07, hold: 0.4, d: 0.28, h: REED, amp: 0.18, pan: 0.6 });
       open(c, 0.4, 1.65, 0.75);
     }, then: (say, w, n) => { say('sig_' + w, 0.36, 1.5); answers(say, n, 0.95); } },
-  regrow: { gap: 0.06, max: 5, lvl: -20, dur: 0.75, key: 1, wet: 1, stereo: 1, vars: 2, front: 0.05, dip: 0.8,   // a lost cell fills again; several in a row climb
-    draw: (c, v) => { snap(c, 0, 1); pop(c, 0, 0.75, 330 + v * 60); shine(c, 0.05, 60, 0.8, v ? 0.5 : -0.5, 0.11); shine(c, 0.11, 67, 0.7, v ? -0.5 : 0.5, 0.12); spray(c, 0.02, 0.25, 7, 1100, 4000, 0.5, 0.9); open(c, 0.16, 0.55, 0.35); } },
+  regrow: { round: 1, gap: 0.06, max: 5, lvl: -18, dur: 0.75, key: 1, wet: 1, stereo: 1, vars: 2, front: 0.2, dip: 0.6, then: (say, w) => say('sig_' + w, 0.2, 0.9),   // a lost cell fills again; several in a row climb
+    draw: (c, v) => { snap(c, 0, 1.3); pop(c, 0, 1, 300 + v * 60); cilia(c, 0.05, 0.5, 0.45); shine(c, 0.05, 60, 0.8, v ? 0.5 : -0.5, 0.11); shine(c, 0.11, 67, 0.7, v ? -0.5 : 0.5, 0.12); spray(c, 0.02, 0.25, 7, 1100, 4000, 0.5, 0.9); open(c, 0.16, 0.55, 0.35); } },
   answer: { part: 1, gap: 0.03, max: 9, lvl: -25, dur: 0.6, key: 1, wet: 1, draw: c => drop(c, 0, 72, 1, 0, 0.1, ICE) },
   choir: { part: 1, gap: 0.3, max: 1, lvl: -21, dur: 2.2, key: 1, wet: 1, stereo: 1,                     // a body of eight and more hums along
     draw: c => [36, 43, 60, 64, 67].forEach((m, i) => c.tone({ f: hz(m), dur: 2.15, a: 0.12, hold: 0.45, d: 0.36, h: REED, amp: 0.8 - i * 0.12, pan: (i - 2) * 0.35 })) },
@@ -411,74 +426,76 @@ const SFX = {
       for (const s of [-1, 1]) c.tone({ t: at, f: hz(55 + k), f2: hz(55 + 7 * s + k), slide: 0.14, dur: 1.35, a: 0.003, hold: 0.1, d: 0.26, h: REED, amp: 0.28, pan: 0.8 * s });
       open(c, at + 0.35, 1.15, 0.5, k);
     }, then: (say, w, n) => { say('sig_' + w, 0.74, 1.35); answers(say, n, 1.3); } },
-  chain: { gap: 0.3, max: 2, lvl: -22, dur: 0.95, key: 2, wet: 1, stereo: 1, tire: [0.8, 0.5, 25],
+  chain: { round: 1, gap: 0.3, max: 2, lvl: -22, dur: 0.95, key: 2, wet: 1, stereo: 1, tire: [0.8, 0.5, 25],
     draw: (c, v, k) => {                                 // giver, then taker, when the packet lands
-      const at = 17 / 60; drop(c, 0, 62 + k, 0.8, -0.4, 0.07); c.noise({ F: [900, 2600, 4200], q: 4, dur: at, a: at * 0.9, d: 0.01, amp: 0.3 });
-      drop(c, at, 67 + k, 1, 0.4, 0.13, ICE); c.bubble({ t: at, f: 360, up: 2.2, d: 0.03, amp: 0.8, pan: 0.4 }); drop(c, at + 0.07, 79 + k, 0.45, 0.2, 0.12, ICE);
+      const at = 17 / 60; snap(c, 0, 0.35); shine(c, 0, 62 + k, 0.7, -0.5, 0.06); for (let i = 0; i < 9; i++) tick(c, at * (i / 9) ** 0.8, 0.35 + i * 0.08, 3000 + i * 380, -0.6 + i * 0.13); c.noise({ F: [900, 2600, 5600], q: 3, dur: at, a: at * 0.9, d: 0.008, amp: 0.6 });
+      snap(c, at, 0.9); pop(c, at, 0.6, 340, 0.4); shine(c, at, 67 + k, 0.9, 0.4, 0.12); shine(c, at + 0.07, 79 + k, 0.45, 0.1, 0.12); cilia(c, at, 0.5, 0.3);
     } },
-  chainslow: { gap: 1, max: 1, lvl: -18, dur: 2.5, key: 2, wet: 1, stereo: 1, duck: 1.2, must: 1, front: 0.9, dip: 0.5,
+  chainslow: { round: 1, gap: 1, max: 1, lvl: -18, dur: 2.5, key: 2, wet: 1, stereo: 1, duck: 1.2, must: 1, front: 0.9, dip: 0.5,
     draw: (c, v, k) => {                                 // the first of a run, at a third of the speed
       const at = 51 / 60; drop(c, 0, 62 + k, 0.9, -0.4, 0.2); c.creak({ dur: at, r0: 12, r1: 110, f: 600, f2: 2700, q: 5, a: at * 0.9, d: 0.02, amp: 0.7 }).tone({ t: 0.1, f: hz(50 + k), f2: hz(55 + k), dur: at - 0.1, a: 0.5, d: 0.03, h: REED, amp: 0.25 });
-      pop(c, at, 1.5, 240, 0.2); [67, 74, 79, 86].forEach((m, i) => drop(c, at + i * 0.07, m + k, 0.9 - i * 0.12, 0.4 - i * 0.25, 0.28, ICE)); c.tone({ t: at, f: hz(43 + k), dur: 1.3, a: 0.006, d: 0.26, h: REED, amp: 0.5 }); spray(c, at, 0.6, 12, 800, 3600, 0.4);
+      snap(c, at, 1.3); cilia(c, at + 0.05, 1.3, 0.4); pop(c, at, 1.5, 240, 0.2); [67, 74, 79, 86].forEach((m, i) => drop(c, at + i * 0.07, m + k, 0.9 - i * 0.12, 0.4 - i * 0.25, 0.28, ICE)); c.tone({ t: at, f: hz(43 + k), dur: 1.3, a: 0.006, d: 0.26, h: REED, amp: 0.5 }); spray(c, at, 0.6, 12, 800, 3600, 0.4);
     } },
-  syntrophy: { gap: 0.3, max: 1, lvl: -18, dur: 4.2, key: 1, wet: 1, stereo: 1, duck: 2.2, must: 1, front: 1.8, dip: 0.5,
+  syntrophy: { round: 1, gap: 0.3, max: 1, lvl: -18, dur: 4.2, key: 1, wet: 1, stereo: 1, duck: 2.2, must: 1, front: 1.8, dip: 0.5,
     draw: c => {                                         // three pulses against four, until they share one
       for (let i = 0; i < 4; i++) drop(c, i * 0.36, 60, 0.6 + i * 0.08, -0.6, 0.09);
       for (let i = 0; i < 5; i++) drop(c, i * 0.27 + 0.09 * (1 - i / 5), 67 + 0.6 * (1 - i / 5), 0.5 + i * 0.06, 0.6, 0.08, ICE);
       c.creak({ t: 0.5, dur: 0.94, r0: 16, r1: 150, f: 500, f2: 3000, q: 4, a: 0.85, d: 0.02, amp: 0.7 });
       c.tone({ t: 0.3, f: hz(48) * 0.97, f2: hz(48), slide: 1.1, dur: 3.6, a: 0.9, hold: 0.7, d: 0.5, h: REED, amp: 0.4, pan: -0.4 }).tone({ t: 0.3, f: hz(55) * 1.03, f2: hz(55), slide: 1.1, dur: 3.6, a: 0.9, hold: 0.7, d: 0.5, h: REED, amp: 0.4, pan: 0.4 });
-      pop(c, 1.44, 1.6, 230); [48, 60, 67, 72, 74, 79, 84, 91].forEach((m, i) => c.tone({ t: 1.44 + i * 0.03, f: hz(m), dur: 2.5, a: 0.002, d: 0.5, h: ICE, amp: 0.55 - i * 0.04, pan: (i % 2 ? 1 : -1) * i * 0.11 })); spray(c, 1.46, 1.2, 26, 900, 4200, 0.5);
+      snap(c, 1.44, 2); snap(c, 1.5, 1); cilia(c, 1.5, 2, 0.7); c.tone({ t: 1.44, f: 150, f2: 49, slide: 0.12, dur: 0.7, a: 0.0008, d: 0.13, h: DEEP, amp: 1.5 }); pop(c, 1.44, 1.6, 230); [48, 60, 67, 72, 74, 79, 84, 91].forEach((m, i) => c.tone({ t: 1.44 + i * 0.03, f: hz(m), dur: 2.5, a: 0.002, d: 0.5, h: ICE, amp: 0.55 - i * 0.04, pan: (i % 2 ? 1 : -1) * i * 0.11 })); spray(c, 1.46, 1.2, 26, 900, 4200, 0.5);
     } },
   // A partner turns into something stronger: the body draws breath, a blow, a run that goes higher for
   // each tier, and the partner's own voice on top.
-  tier: { gap: 0.4, max: 1, lvl: -16, dur: 2.2, key: 1, wet: 1, stereo: 1, duck: 1.4, must: 1, front: 1, dip: 0.4,
-    draw: c => {
-      c.noise({ F: [300, 1100, 5200], q: 2, dur: 0.2, a: 0.185, d: 0.006, amp: 0.9 }).creak({ dur: 0.2, r0: 60, r1: 260, f: 900, f2: 3200, q: 5, a: 0.18, d: 0.008, amp: 0.8 });
-      pop(c, 0.2, 2, 210); c.tone({ t: 0.2, f: 150, f2: 38, slide: 0.14, dur: 0.8, a: 0.0008, d: 0.15, h: DEEP, amp: 1.4 }); [60, 67, 72, 74, 79].forEach((m, i) => drop(c, 0.24 + i * 0.05, m, 0.9, (i - 2) * 0.35, 0.18));
-      for (const [m, p] of [[36, 0], [48, -0.5], [55, 0.5]]) c.tone({ t: 0.2, f: hz(m), dur: 1.9, a: 0.006, hold: 0.35, d: 0.32, h: REED, amp: 0.5, pan: p });
+  tier: { round: 1, gap: 0.4, max: 1, lvl: -14, dur: 2.2, key: 1, wet: 1, stereo: 1, duck: 1.4, must: 1, front: 1, dip: 0.4,
+    draw: c => {                                           // breath in, forty milliseconds of nothing, the blow; then it bristles
+      c.noise({ F: [300, 1100, 6200], q: 2, dur: 0.16, a: 0.15, d: 0.004, amp: 1.1 }).creak({ dur: 0.16, r0: 60, r1: 320, f: 900, f2: 3600, q: 5, a: 0.14, d: 0.006, amp: 1 });
+      c.tone({ t: 0.2, f: 172, f2: 44, slide: 0.1, dur: 0.6, a: 0.0008, d: 0.12, h: DEEP, amp: 1.7 }); crack(c, 0.2, 2.6, 3000); snap(c, 0.2, 1.8); snap(c, 0.25, 0.9); pop(c, 0.2, 1.3, 210); [60, 67, 72, 74, 79].forEach((m, i) => shine(c, 0.25 + i * 0.05, m, 0.75, (i - 2) * 0.4, 0.15));
+      for (const [m, p] of [[48, -0.5], [55, 0.5]]) c.tone({ t: 0.22, f: hz(m), dur: 1.7, a: 0.02, hold: 0.25, d: 0.28, h: REED, amp: 0.4, pan: p }); cilia(c, 0.3, 1.6, 0.8, 3200, 6800, 27); open(c, 0.8, 1.35, 0.5);
     }, then: (say, w, n) => { say('sig_' + w, 0.52); if (n > 1) say('crown', 0.5, 0.9); if (n > 2) { say('up3', 0.2, 1); say('choir', 0.25, 1); for (let i = 0; i < 6; i++) say('answer', 0.75 + i * 0.055, 0.9, penta(i + 3), (i % 2 ? 1 : -1) * 0.7); } } },
   // The third level wakes. The largest sound of a run: everything stops, then the whole body is one instrument.
-  combo: { gap: 2, max: 1, lvl: -13, dur: 5.2, key: 1, wet: 1, stereo: 1, duck: 4, must: 1, front: 3, dip: 0.25,
+  combo: { round: 1, gap: 2, max: 1, lvl: -13, dur: 5.2, key: 1, wet: 1, stereo: 1, duck: 4, must: 1, front: 3, dip: 0.25,
     draw: c => {
       const at = 0.7;
-      for (const p of [-0.6, 0.6]) c.noise({ F: [180, 700, 6000], q: 1.6, dur: at, a: at * 0.96, d: 0.01, amp: 0.8, pan: p }).creak({ dur: at, r0: 18, r1: 260, f: 500, f2: 3400, q: 5, a: at * 0.95, d: 0.01, amp: 0.9, pan: p });
-      c.noise({ t: at, F: [7000, 1500, 200], type: 'lp', dur: 0.7, a: 0.0006, d: 0.09, amp: 1.6 }).tone({ t: at, f: 160, f2: 32, slide: 0.22, dur: 1.4, a: 0.0008, d: 0.26, h: DEEP, amp: 2 }); pop(c, at, 2.2, 180); pop(c, at + 0.05, 1.4, 320, -0.6); pop(c, at + 0.09, 1.4, 420, 0.6);
-      [24, 36, 43, 48, 55].forEach((m, i) => c.tone({ t: at, f: hz(m), dur: 4.4, a: 0.004, hold: 1.4, d: 0.6, h: REED, amp: 0.6 - i * 0.05, pan: (i - 2) * 0.35 }));
+      for (const p of [-0.6, 0.6]) c.noise({ F: [180, 700, 6000], q: 1.6, dur: at - 0.07, a: at * 0.88, d: 0.004, amp: 0.8, pan: p }).creak({ dur: at - 0.07, r0: 18, r1: 260, f: 500, f2: 3400, q: 5, a: at * 0.87, d: 0.004, amp: 0.9, pan: p });
+      c.noise({ t: at, F: [7000, 1500, 200], type: 'lp', dur: 0.7, a: 0.0006, d: 0.09, amp: 1.6 }).tone({ t: at, f: 160, f2: 32, slide: 0.22, dur: 1.4, a: 0.0008, d: 0.2, h: DEEP, amp: 2.4 }); crack(c, at, 2.3, 2600); snap(c, at, 1.7); cilia(c, at + 0.1, 3.6, 0.9, 3000, 7000, 24); pop(c, at, 2.2, 180); pop(c, at + 0.05, 1.4, 320, -0.6); pop(c, at + 0.09, 1.4, 420, 0.6);
+      [24, 36, 43, 48, 55].forEach((m, i) => c.tone({ t: at, f: hz(m), dur: 4.4, a: 0.05, hold: 1.4, d: 0.6, h: REED, amp: 0.42 - i * 0.03, pan: (i - 2) * 0.35 }));
       for (let r = 0; r < 3; r++) [60, 67, 72, 74, 79].forEach((m, i) => drop(c, at + 0.06 + r * 0.36 + i * 0.072, m + 12 * (r > 1 ? 1 : 0) + (r === 1 ? 5 : 0), 0.85 - r * 0.1, Math.sin(i + r * 2) * 0.8, 0.24, r ? ICE : WET));
       [67, 72, 79, 84, 91].forEach((m, i) => c.tone({ t: at + 1.2, f: hz(m), dur: 3, a: 0.003, d: 0.65, h: ICE, amp: 0.6 - i * 0.06, pan: (i - 2) * 0.4 })); spray(c, at + 0.1, 3, 60, 700, 4400, 0.5, 0.95);
     } },
-  flash: { gap: 0.16, max: 2, lvl: -19, dur: 1.5, key: 1, wet: 1, stereo: 1, duck: 0.4, vars: 2, tire: [0.88, 0.5, 6], then: stack,
+  flash: { sub: 2, gap: 0.16, max: 2, lvl: -19, dur: 1.5, key: 1, wet: 1, stereo: 1, duck: 0.4, vars: 2, tire: [0.88, 0.5, 6], then: stack,
     draw: (c, v) => {                                    // light passing through a colony, cell to cell
       tick(c, 0, 2, 5200).noise({ F: [6500, 2600, 900], q: 1.1, dur: 0.22, a: 0.0008, d: 0.04, amp: 1.1 }).tone({ f: 130, f2: 50, slide: 0.08, dur: 0.4, a: 0.001, d: 0.08, h: DEEP, amp: 0.9 });
       (v ? [67, 74, 79, 86, 91] : [62, 67, 74, 79, 86]).forEach((m, i) => c.tone({ t: 0.01 + i * 0.03, f: hz(m), dur: 1.3, a: 0.003, d: 0.2, h: ICE, amp: 0.55 - i * 0.06, pan: (i % 2 ? 1 : -1) * i * 0.18 }));
     } },
 
   // --- attacks that only a stacked body has
-  lance: { gap: 0.3, max: 2, lvl: -16, dur: 0.9, vars: 2, jit: 0.05, wet: 1, stereo: 1, front: 0.2, dip: 0.55, then: (say, w, n, words) => inks(say, words),      // a bar through the whole view
-    draw: (c, v) => { tick(c, 0, 3, 5000).noise({ F: [7500, 3000, 900, 400], q: 1.6, dur: 0.4, a: 0.0006, d: 0.07, amp: 1.7 }).tone({ f: 2600 + v * 200, f2: 190, slide: 0.09, dur: 0.3, a: 0.0006, d: 0.05, h: WET, amp: 1 }).tone({ f: 160, f2: 40, slide: 0.1, dur: 0.7, a: 0.0008, d: 0.13, h: DEEP, amp: 1.5 }).drive(2.2); grit(c, 0.05, 0.6, 16, 1300, 5000, 0.5); } },
-  whirl: { gap: 0.25, max: 2, lvl: -19, dur: 0.8, vars: 2, jit: 0.05, wet: 1, stereo: 1, pick: n => (n > 2 ? 'whirl3' : null), then: (say, w, n, words) => inks(say, words),   // every lash at once
+  lance: { round: 1, sub: 3, gap: 0.3, max: 2, lvl: -14, dur: 0.9, vars: 2, jit: 0.05, wet: 1, stereo: 1, front: 0.2, dip: 0.55, then: (say, w, n, words) => inks(say, words),      // a bar through the whole view
+    draw: (c, v) => {                                    // a beam: the crack, then the water tearing open along its whole length
+      c.noise({ F: [7500, 5600, 3000, 800], q: 2, dur: 0.6, a: 0.0006, hold: 0.07, d: 0.09, amp: 1.7, am: 0.75, amHz: 74 }).tone({ f: 466 + v * 40, f2: 116, slide: 0.32, dur: 0.6, a: 0.001, hold: 0.06, d: 0.1, h: REED, amp: 0.75, am: 0.6, amHz: 74 }).tone({ f: 190, f2: 43, slide: 0.075, dur: 0.65, a: 0.0008, d: 0.12, h: DEEP, amp: 1.7 }).drive(2.1);
+      crack(c, 0, 1.7, 4200); snap(c, 0.002, 0.6); grit(c, 0.1, 0.7, 22, 1600, 6000, 0.55, 0.95); } },
+  whirl: { sub: 1, gap: 0.25, max: 2, lvl: -19, dur: 0.8, vars: 2, jit: 0.05, wet: 1, stereo: 1, pick: n => (n > 2 ? 'whirl3' : null), then: (say, w, n, words) => inks(say, words),   // every lash at once
     draw: (c, v) => { for (let i = 0; i < 6; i++) c.noise({ t: i * 0.045, F: [700, 4400 - i * 260, 900], q: 2, dur: 0.12, a: 0.03, d: 0.018, amp: 1.2 - i * 0.12, pan: Math.sin(i * 1.05 + v * 3) }); tick(c, 0.03, 2.4, 3400).tone({ f: 105, f2: 210, slide: 0.12, dur: 0.5, a: 0.01, d: 0.09, h: REED, amp: 0.8, am: 0.6, amHz: 24 }).drive(1.6); } },
-  whirl3: { part: 1, gap: 0.4, max: 1, lvl: -16, dur: 1.3, vars: 2, wet: 1, stereo: 1, front: 0.5, dip: 0.5, then: (say, w, n, words) => inks(say, words, 1, 16 / 60),     // sucked in, thrown on tick 16
-    draw: c => { const at = 16 / 60; for (const p of [-0.8, 0.8]) c.noise({ F: [5200, 2400, 700], q: 3, dur: at, a: at * 0.9, d: 0.008, amp: 1.1, am: 0.6, amHz: 27, pan: p }); c.tone({ f: 240, f2: 70, dur: at, a: at * 0.8, d: 0.01, h: REED, amp: 0.7 }); pop(c, at, 2, 200); for (let i = 0; i < 9; i++) c.noise({ t: at + i * 0.034, F: [900, 5200 - i * 300, 700], q: 1.6, dur: 0.12, a: 0.012, d: 0.024, amp: 1.7 - i * 0.14, pan: Math.sin(i * 1.3) }); c.tone({ t: at, f: 150, f2: 36, slide: 0.12, dur: 0.7, a: 0.0008, d: 0.14, h: DEEP, amp: 1.6 }).drive(2); } },
+  whirl3: { round: 1, sub: 3, part: 1, gap: 0.4, max: 1, lvl: -14.5, dur: 1.3, vars: 2, wet: 1, stereo: 1, front: 0.5, dip: 0.5, then: (say, w, n, words) => inks(say, words, 1, 16 / 60),     // sucked in, thrown on tick 16
+    draw: c => { const at = 16 / 60; for (const p of [-0.8, 0.8]) c.noise({ F: [5200, 2400, 700], q: 3, dur: at, a: at * 0.9, d: 0.008, amp: 1.1, am: 0.6, amHz: 27, pan: p }); c.tone({ f: 240, f2: 70, dur: at, a: at * 0.8, d: 0.01, h: REED, amp: 0.7 }); pop(c, at, 2, 200); for (let i = 0; i < 9; i++) c.noise({ t: at + 0.02 + i * 0.034, F: [900, 5200 - i * 300, 700], q: 1.6, dur: 0.12, a: 0.012, d: 0.024, amp: 1.7 - i * 0.14, pan: Math.sin(i * 1.3) }); c.tone({ t: at, f: 180, f2: 42, slide: 0.085, dur: 0.6, a: 0.0008, d: 0.11, h: DEEP, amp: 1.9 }).drive(1.7); crack(c, at, 1.3, 3000); grit(c, at + 0.1, 0.8, 18, 2000, 6200, 0.5, 0.95); } },
   web: { air: 2, gap: 0.2, max: 2, lvl: -20, dur: 0.7, vars: 3, jit: 0.07, wet: 1, stereo: 1, then: stack,       // it jumps from body to body
     draw: (c, v) => { for (let i = 0; i < 6; i++) { const t = 0.26 * (i / 6) ** 0.8, p = (i % 2 ? 1 : -1) * (0.2 + i * 0.13); tick(c, t, 1.7, 4600, p).creak({ t, dur: 0.1, r0: 420, r1: 120, f: 3900 - i * 280 + v * 150, f2: 1500, q: 3, a: 0.0005, d: 0.025, amp: 1.5, pan: p }).tone({ t, f: 130 + i * 38, dur: 0.12, a: 0.0008, d: 0.022, h: REED, amp: 0.7, pan: p }); } } },
-  blast: { busy: 1, gap: 0.075, max: 3, lvl: -20, dur: 0.6, vars: 5, jit: 0.14, tire: [0.95, 0.55, 1.6], stereo: 1, then: stack,       // two inks meet
-    draw: (c, v) => { tick(c, 0, 2.4, 2800 + v * 200).noise({ F: [5000, 900, 200], type: 'lp', dur: 0.32, a: 0.0006, d: 0.05, amp: 1.6 }).tone({ f: 185 - v * 9, f2: 44, slide: 0.09, dur: 0.45, a: 0.0008, d: 0.08, h: DEEP, amp: 1.2 }).drive(2); spray(c, 0.04, 0.45, 10, 420, 2900, 0.6); } },
-  burn: { gap: 0.4, max: 1, lvl: -20, dur: 1, vars: 2, jit: 0.05, wet: 1, stereo: 1, then: stack,        // spare energy leaves as one hot breath
+  blast: { round: 1, sub: 2, busy: 1, gap: [0.08, 0.2], max: 3, lvl: -20, dur: 0.6, vars: 5, jit: 0.14, tire: [0.95, 0.55, 1.6], stereo: 1, then: stack,       // two inks meet
+    draw: (c, v) => { c.noise({ F: [5000, 900, 200], type: 'lp', dur: 0.28, a: 0.0006, d: 0.038 + v * 0.005, amp: 1.5 }).tone({ f: 215 - v * 14, f2: 47 + v * 3, slide: 0.06 + v * 0.008, dur: 0.4, a: 0.0008, d: 0.062, h: DEEP, amp: 1.3 }).drive(1.7); crack(c, 0, 1.3 - v * 0.12, 2600 + v * 450); spray(c, 0.03, 0.45, 9, 420 + v * 130, 2600 + v * 500, 0.6); grit(c, 0.05, 0.35, 6 + v * 2, 2400, 5600, 0.35); } },
+  burn: { sub: 2, gap: 0.4, max: 1, lvl: -20, dur: 1, vars: 2, jit: 0.05, wet: 1, stereo: 1, then: stack,        // spare energy leaves as one hot breath
     draw: c => { tick(c, 0, 1.4, 2600).noise({ F: [300, 3600, 1300, 400], q: 0.9, dur: 0.85, a: 0.05, d: 0.17, amp: 1.5, am: 0.5, amHz: 31 }).tone({ f: 82, f2: 123, slide: 0.12, dur: 0.6, a: 0.012, d: 0.13, h: REED, amp: 0.9 }).drive(1.8); grit(c, 0.05, 0.8, 22, 1600, 5200, 0.6); } },
   vent: { gap: 0.4, max: 2, lvl: -23, dur: 1.1, vars: 2, jit: 0.06, wet: 1, stereo: 1, then: stack,      // a cloud leaves the body
     draw: (c, v) => { c.noise({ F: [500, 2400, 900], q: 1.4, dur: 0.95, a: 0.06, d: 0.2, amp: 0.8, am: 0.4, amHz: 18 }); spray(c, 0, 0.9, 24, 320, 2200 + v * 400, 1, 0.8); } },
 
   // --- layers for attacks that stack. up1 to up3: one per tier. ink_*: what the attack carries
-  up1: { air: 0, part: 1, busy: 1, gap: 0.1, max: 2, lvl: -26, dur: 0.12, vars: 3, jit: 0.1, draw: (c, v) => tick(c, 0, 2, 4200 + v * 300).noise({ F: [5200, 1500], q: 1.3, dur: 0.08, a: 0.0004, d: 0.014 }) },
-  up2: { part: 1, busy: 1, gap: 0.14, max: 2, lvl: -20, dur: 0.6, vars: 3, key: 1, wet: 1, draw: (c, v) => { c.tone({ f: 165 + v * 12, f2: 48, slide: 0.06, dur: 0.29, a: 0.0008, d: 0.055, h: DEEP, amp: 1.2 }).drive(2.4); drop(c, 0, [67, 72, 74][v], 0.45, 0, 0.09, ICE); drop(c, 0.035, [74, 79, 81][v], 0.35, 0, 0.1, ICE); } },
-  up3: { part: 1, gap: 0.45, max: 2, lvl: -17, dur: 1.1, vars: 2, jit: 0.06, wet: 1, stereo: 1, draw: c => { tick(c, 0, 2.6, 3000).noise({ F: [600, 5200, 900, 250], q: 0.9, dur: 0.6, a: 0.004, d: 0.11, amp: 1.4, am: 0.4, amHz: 38 }).creak({ dur: 0.4, r0: 220, r1: 50, f: 1900, f2: 700, q: 3, a: 0.001, d: 0.1 }).tone({ f: 140, f2: 34, slide: 0.16, dur: 0.8, a: 0.001, d: 0.15, h: DEEP, amp: 1.4 }).drive(2.4); grit(c, 0.1, 0.9, 20, 900, 4600, 0.6); } },
-  ink_tox: { air: 0, part: 1, busy: 1, gap: 0.12, max: 2, lvl: -27, dur: 0.4, vars: 3, jit: 0.1, draw: c => { c.noise({ F: [2600, 4800, 3000], q: 1.2, dur: 0.35, a: 0.01, d: 0.07, am: 0.9, amHz: 71, amp: 0.8 }); spray(c, 0, 0.35, 9, 1500, 5000, 0.7, 0); } },   // fizz
-  ink_lit: { part: 1, busy: 1, gap: 0.12, max: 2, lvl: -26, dur: 0.6, vars: 2, key: 1, wet: 1, draw: (c, v) => { drop(c, 0, v ? 84 : 79, 0.8, 0, 0.07, ICE); drop(c, 0.03, v ? 91 : 86, 0.7, 0, 0.08, ICE); } },   // glass
-  ink_ox: { part: 1, busy: 1, gap: 0.12, max: 2, lvl: -27, dur: 0.34, vars: 3, jit: 0.1, draw: (c, v) => { for (let i = 0; i < 7; i++) c.bubble({ t: i * 0.028, f: 900 + i * 230 + v * 90, up: 1.2, d: 0.011, amp: 1 - i * 0.08 }); c.noise({ F: [2400, 5200], q: 1.4, dur: 0.2, a: 0.03, d: 0.04, amp: 0.4 }); } },   // a string of gas
-  ink_sul: { part: 1, busy: 1, gap: 0.12, max: 2, lvl: -25, dur: 0.36, vars: 3, jit: 0.1, draw: (c, v) => { grit(c, 0, 0.3, 12, 1300, 4200, 0.8, 0); c.tone({ f: 104 + v * 6, f2: 78, dur: 0.3, a: 0.002, d: 0.06, h: REED, amp: 0.8 }).drive(1.8); } },   // grit and brass
-  ink_sug: { part: 1, busy: 1, gap: 0.12, max: 2, lvl: -25, dur: 0.36, vars: 3, jit: 0.1, draw: (c, v) => { c.noise({ F: [700, 3400, 900], q: 0.9, dur: 0.32, a: 0.02, d: 0.06, amp: 1.2, am: 0.6, amHz: 36 + v * 5 }).bubble({ f: 180, up: 1.6, d: 0.04, amp: 1 }).drive(1.6); } },   // it catches fire
-  ink_gro: { part: 1, busy: 1, gap: 0.12, max: 2, lvl: -26, dur: 0.4, vars: 3, key: 1, draw: (c, v) => { [[0, 55], [0.03, 62], [0.06, 67]].forEach(([t, m]) => tick(c, t, 0.6, 2700).tone({ t, f: hz(m + [0, 5, 7][v]), dur: 0.25, a: 0.0008, d: 0.035, h: [[1, 1, 1], [3.98, 0.5, 0.35], [9.2, 0.25, 0.15]] })); } },   // wood
+  up1: { air: 0, part: 1, busy: 1, gap: [0.09, 0.22], max: 2, lvl: -26, dur: 0.12, vars: 3, jit: 0.1, draw: (c, v) => tick(c, 0, 2, 4200 + v * 300).noise({ F: [5200, 1500], q: 1.3, dur: 0.08, a: 0.0004, d: 0.014 }) },
+  up2: { round: 1, sub: 1, part: 1, busy: 1, gap: [0.16, 0.4], max: 2, lvl: -20, dur: 0.6, vars: 3, key: 1, wet: 1, draw: (c, v) => { c.tone({ f: 185 + v * 16, f2: 66, slide: 0.045, dur: 0.2, a: 0.0008, d: 0.034, h: DEEP, amp: 1.1 }).drive(1.8); crack(c, 0, 0.9, 3800 + v * 500); drop(c, 0, [67, 72, 74][v], 0.5, 0, 0.09, ICE); drop(c, 0.035, [74, 79, 81][v], 0.45, 0, 0.1, ICE); } },
+  up3: { round: 1, sub: 3, part: 1, gap: [0.32, 0.65], tire: [0.85, 0.55, 2.5], max: 2, lvl: -16, dur: 1.1, vars: 2, jit: 0.06, wet: 1, stereo: 1, draw: (c, v) => { c.noise({ F: [900, 5600, 1600], q: 0.9, dur: 0.2, a: 0.002, d: 0.03, amp: 1.3 }).creak({ dur: 0.3, r0: 260, r1: 60, f: 2300 - v * 500, f2: 900, q: 3, a: 0.001, d: 0.07 }).tone({ f: 175, f2: 46, slide: 0.08, dur: 0.45, a: 0.0008, d: 0.075, h: DEEP, amp: 1.5 }).drive(1.9); crack(c, 0, 1.4, 3600); grit(c, 0.06, 0.8, 24, 1300, 6200, 0.7, 0.95); spray(c, 0.09, 0.75, 14, 520, 2600, 0.6, 0.9); } },
+  ink_tox: { air: 0, part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -27, dur: 0.4, vars: 3, jit: 0.1, draw: c => { c.noise({ F: [2600, 4800, 3000], q: 1.2, dur: 0.35, a: 0.01, d: 0.07, am: 0.9, amHz: 71, amp: 0.8 }); spray(c, 0, 0.35, 9, 1500, 5000, 0.7, 0); } },   // fizz
+  ink_lit: { part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -26, dur: 0.6, vars: 2, key: 1, wet: 1, draw: (c, v) => { drop(c, 0, v ? 84 : 79, 0.8, 0, 0.07, ICE); drop(c, 0.03, v ? 91 : 86, 0.7, 0, 0.08, ICE); } },   // glass
+  ink_ox: { part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -27, dur: 0.34, vars: 3, jit: 0.1, draw: (c, v) => { for (let i = 0; i < 7; i++) c.bubble({ t: i * 0.028, f: 900 + i * 230 + v * 90, up: 1.2, d: 0.011, amp: 1 - i * 0.08 }); c.noise({ F: [2400, 5200], q: 1.4, dur: 0.2, a: 0.03, d: 0.04, amp: 0.4 }); } },   // a string of gas
+  ink_sul: { sub: 1, part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -25, dur: 0.36, vars: 3, jit: 0.1, draw: (c, v) => { grit(c, 0, 0.3, 12, 1300, 4200, 0.8, 0); c.tone({ f: 104 + v * 6, f2: 78, dur: 0.3, a: 0.002, d: 0.06, h: REED, amp: 0.8 }).drive(1.8); } },   // grit and brass
+  ink_sug: { part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -25, dur: 0.36, vars: 3, jit: 0.1, draw: (c, v) => { c.noise({ F: [700, 3400, 900], q: 0.9, dur: 0.32, a: 0.02, d: 0.06, amp: 1.2, am: 0.6, amHz: 36 + v * 5 }).bubble({ f: 180, up: 1.6, d: 0.04, amp: 1 }).drive(1.6); } },   // it catches fire
+  ink_gro: { part: 1, busy: 1, gap: [0.12, 0.3], max: 2, lvl: -26, dur: 0.4, vars: 3, key: 1, draw: (c, v) => { [[0, 55], [0.03, 62], [0.06, 67]].forEach(([t, m]) => tick(c, t, 0.6, 2700).tone({ t, f: hz(m + [0, 5, 7][v]), dur: 0.25, a: 0.0008, d: 0.035, h: [[1, 1, 1], [3.98, 0.5, 0.35], [9.2, 0.25, 0.15]] })); } },   // wood
 
   // --- the world
   event: { gap: 0.5, max: 1, lvl: -21, dur: 1.7, key: 1, wet: 1, stereo: 1, must: 1,
@@ -491,25 +508,25 @@ const SFX = {
       [[0, 1], [0.95, 0.5], [1.75, 0.26]].forEach(([t, a], i) => [[0, 67, 0.2], [0.17, 74, 0.26], [0.34, 79, 0.3]].forEach(([dt, m, d]) => drop(c, t + dt, m, a, i % 2 ? 0.7 : -0.5, d, ICE)));
       [43, 50, 55, 62].forEach((m, i) => c.tone({ t: 0.05 + i * 0.12, f: hz(m), dur: 3 - i * 0.12, a: 0.3, hold: 0.7, d: 0.42, h: REED, amp: 0.42 - i * 0.05, pan: (i - 1.5) * 0.4 })); c.tone({ f: 90, f2: 46, slide: 0.2, dur: 0.8, a: 0.004, d: 0.16, h: DEEP, amp: 0.8 });
     } },
-  ascend: { gap: 1, max: 1, lvl: -17, dur: 5.6, key: 1, wet: 1, stereo: 1, duck: 4, must: 1, front: 3, dip: 0.3,
+  ascend: { round: 1, gap: 1, max: 1, lvl: -17, dur: 5.6, key: 1, wet: 1, stereo: 1, duck: 4, must: 1, front: 3, dip: 0.3,
     draw: c => {
       // The objective turns: one low unison fans out into the whole range, then snaps into focus.
       [36, 43, 48, 55, 62, 67, 74, 79].forEach((m, i) => c.tone({ f: hz(36 + i * 0.06), f2: hz(m), slide: 2.7, dur: 5.5, a: 2.4, hold: 1, d: 0.6, h: i < 5 ? REED : ICE, amp: 0.42 - i * 0.03, pan: (i % 2 ? 1 : -1) * i * 0.11 }));
       for (const p of [-0.4, 0.4]) c.noise({ F: [190, 1100 + p * 250, 4900], q: 1, dur: 2.75, a: 2.6, d: 0.03, amp: 0.8, pan: p });
       c.creak({ dur: 2.7, r0: 9, r1: 140, f: 500, f2: 2600, q: 5, a: 2.5, d: 0.02, amp: 0.6 });
-      pop(c, 2.7, 1.8, 200); c.tone({ t: 2.7, f: hz(36), dur: 2.6, a: 0.004, d: 0.6, h: REED, amp: 0.7 }); [60, 67, 72, 74, 79, 86, 91].forEach((m, i) => drop(c, 2.7 + i * 0.045, m, 0.7 - i * 0.05, (i - 3) * 0.25, 0.5, ICE)); spray(c, 2.72, 1.6, 30, 900, 4400, 0.45);
+      snap(c, 2.7, 1.8); snap(c, 2.76, 0.9); cilia(c, 2.75, 2.4, 0.6); pop(c, 2.7, 1.8, 200); c.tone({ t: 2.7, f: 155, f2: 44, slide: 0.13, dur: 0.7, a: 0.0008, d: 0.14, h: DEEP, amp: 1.4 }).tone({ t: 2.7, f: hz(36), dur: 2.6, a: 0.004, d: 0.6, h: REED, amp: 0.7 }); [60, 67, 72, 74, 79, 86, 91].forEach((m, i) => drop(c, 2.7 + i * 0.045, m, 0.7 - i * 0.05, (i - 3) * 0.25, 0.5, ICE)); spray(c, 2.72, 1.6, 30, 900, 4400, 0.45);
     } },
-  tide: { gap: 1, max: 1, air: 9, lvl: -19, dur: 4.2, key: 1, wet: 1, stereo: 1, duck: 2.4, must: 1, front: 2.4, dip: 0.35,
+  tide: { alarm: 0.4, gap: 1, max: 1, air: 9, lvl: -19, dur: 4.2, key: 1, wet: 1, stereo: 1, duck: 2.4, must: 1, front: 2.4, dip: 0.35,
     draw: c => {                                         // voiced with harmonics so laptop speakers carry it
       [[0, 45, 1.7], [1.5, 44, 2.6]].forEach(([t, m, dur]) => tick(c, t, 1.4, 1900).tone({ t, f: hz(m) * 0.965, f2: hz(m), slide: 0.4, dur, a: 0.09, hold: dur * 0.35, d: dur * 0.17, h: REED, pan: -0.3 }).tone({ t, f: hz(m) * 0.985, f2: hz(m) * 1.012, slide: 0.6, dur, a: 0.12, hold: dur * 0.35, d: dur * 0.17, h: REED, amp: 0.8, pan: 0.3 }));
       c.noise({ F: [200, 900, 2600], q: 1.5, dur: 4, a: 2.4, hold: 0.6, d: 0.35, amp: 0.8, am: 0.5, amHz: 7 }).noise({ F: [2600, 4200], q: 3, dur: 4, a: 2.4, hold: 0.3, d: 0.4, amp: 0.35, am: 0.95, amHz: 33 }).drive(1.6);
     } },
-  bossroar: { gap: 0.6, max: 1, air: 9, lvl: -17, dur: 2.4, wet: 1, stereo: 1, duck: 1.4, must: 1, front: 1, dip: 0.45, vars: 2,
+  bossroar: { alarm: 0.35, gap: 0.6, max: 1, air: 9, lvl: -17, dur: 2.4, wet: 1, stereo: 1, duck: 1.4, must: 1, front: 1, dip: 0.45, vars: 2,
     draw: (c, v) => {
       tick(c, 0, 1.6, 1800).tone({ f: 62 + v * 5, f2: 96, slide: 0.35, dur: 2.3, a: 0.05, hold: 0.6, d: 0.36, h: REED, am: 0.6, amHz: 19, pan: -0.25 }).tone({ f: 66 + v * 5, f2: 90, slide: 0.5, dur: 2.3, a: 0.06, hold: 0.55, d: 0.34, h: REED, am: 0.55, amHz: 23, pan: 0.25 });
       c.creak({ dur: 2.1, r0: 48, r1: 21, f: 650, f2: 1700, q: 4, a: 0.06, hold: 0.7, d: 0.35, amp: 2.2 }).noise({ F: [400, 2600, 700], q: 1.8, dur: 2, a: 0.08, hold: 0.5, d: 0.28, am: 0.75, amHz: 21 }).drive(2.6);
     } },
-  bosshit: { gap: 0.07, max: 3, lvl: -21, dur: 0.28, vars: 4, jit: 0.1, tire: [0.96, 0.6, 2],
+  bosshit: { sub: 1, gap: [0.07, 0.17], max: 3, lvl: -21, dur: 0.28, vars: 4, jit: 0.1, tire: [0.96, 0.6, 2],
     draw: (c, v) => tick(c, 0, 2.2, 3000 + v * 250).tone({ f: 215 + v * 18, f2: 84, slide: 0.07, dur: 0.26, a: 0.0008, d: 0.05, h: SHELL }).tone({ f: 820 + v * 90, f2: 700, dur: 0.09, a: 0.0005, d: 0.013, h: SHELL, amp: 0.7 }).noise({ F: [3200, 700], q: 1, dur: 0.1, a: 0.0006, d: 0.02, amp: 0.9 }).drive(1.8) },
   wormdead: { gap: 1, max: 1, lvl: -15, dur: 3.3, stereo: 1, duck: 2.2, front: 1.7, must: 1,
     draw: c => {
@@ -543,7 +560,7 @@ const SFX = {
       c.noise({ t: head, type: 'lp', f: 2400, f2: 120, dur: 1.5, a: 0.004, d: 0.26, amp: 1.5 });
       for (let q = 0; q < 6; q++) c.tone({ t: at(106 - q * 4), f: 520 - q * 40, dur: 0.1, a: 0.001, d: 0.016, h: SHELL, amp: 0.3, pan: q % 2 ? 0.7 : -0.7 });      // six plates go out
     } },
-  gameover: { gap: 1, max: 1, lvl: -17, dur: 2.9, key: 2, wet: 1, stereo: 1, fall: 1, front: 2.6, must: 1,
+  gameover: { alarm: 1, gap: 1, max: 1, lvl: -17, dur: 2.9, key: 2, wet: 1, stereo: 1, fall: 1, front: 2.6, must: 1,
     draw: (c, v, k) => {
       // Five held tones, taken away one by one as the lamp goes out: no fades, it just stops.
       const at = n => (14 + n) / 60;                     // the picture waits 14 ticks first
@@ -565,25 +582,25 @@ const SFX = {
     } },
 
   // --- other life. Five of these are warnings; what they announce comes exactly when they stop
-  f_neck: { must: 1, front: 0.6, dip: 0.55, gap: 0.12, max: 3, lvl: -20, dur: 42 / 60, stereo: 1, vars: 2,      // forty ticks, tighter and tighter, then nothing: that silence is the strike
+  f_neck: { alarm: 0.2, must: 1, front: 0.6, dip: 0.55, gap: 0.12, max: 3, lvl: -20, dur: 42 / 60, stereo: 1, vars: 2,      // forty ticks, tighter and tighter, then nothing: that silence is the strike
     draw: (c, v) => tick(c, 0, 1.2, 2600).creak({ dur: 40 / 60, r0: 16, r1: 150, f: 620 + v * 60, f2: 2900, q: 6, a: 0.45, hold: 1, amp: 1.6 }).tone({ f: 220, f2: 622, dur: 40 / 60, a: 0.4, hold: 1, h: REED, amp: 0.3, am: 0.5, amHz: 15 }) },
-  f_noose: { must: 1, front: 0.45, dip: 0.4, gap: 0.15, max: 2, lvl: -17, dur: 0.75, stereo: 1,          // rope tightening for 24 ticks, then it shuts
+  f_noose: { alarm: 0.3, must: 1, front: 0.45, dip: 0.4, gap: 0.15, max: 2, lvl: -17, dur: 0.75, stereo: 1,          // rope tightening for 24 ticks, then it shuts
     draw: c => { const at = 24 / 60; c.creak({ dur: at, r0: 30, r1: 230, f: 900, f2: 2700, q: 6, a: at * 0.8, hold: 1, amp: 1.2 }).tone({ f: 147, f2: 330, dur: at, a: at * 0.8, hold: 1, h: REED, amp: 0.35 }); tick(c, at, 3, 2400).tone({ t: at, f: 260, f2: 90, slide: 0.05, dur: 0.3, a: 0.0008, d: 0.05, h: SHELL, amp: 1.6 }); } },
-  f_mud: { air: 0, must: 1, front: 0.8, dip: 0.4, gap: 0.2, max: 2, lvl: -18, dur: 0.95, stereo: 1, vars: 2,     // something grinds its way through the wall
+  f_mud: { alarm: 0.3, air: 0, must: 1, front: 0.8, dip: 0.4, gap: 0.2, max: 2, lvl: -18, dur: 0.95, stereo: 1, vars: 2,     // something grinds its way through the wall
     draw: c => {
       c.creak({ dur: 0.9, r0: 24, r1: 60, f: 380, f2: 1500, q: 4, a: 0.5, hold: 0.2, d: 0.06, amp: 1.6 }).noise({ F: [260, 1100], q: 2, dur: 0.9, a: 0.6, hold: 0.1, d: 0.06, am: 0.9, amHz: 17 });
       for (let i = 0; i < 26; i++) c.noise({ t: 0.85 * (i / 26) ** 0.65, f: 1200 + c.rnd() * 3600, q: 4, dur: 0.02, a: 0.0004, d: 0.004, amp: 0.3 + 0.9 * i / 26, pan: c.rnd() * 1.2 - 0.6 });
     } },
-  f_straw: { must: 1, front: 1.9, dip: 0.45, gap: 0.8, max: 2, lvl: -20, dur: 2.05, stereo: 1,            // two seconds of suction, rising: a partner is being drunk out of you
+  f_straw: { alarm: 0.4, must: 1, front: 1.9, dip: 0.45, gap: 0.8, max: 2, lvl: -20, dur: 2.05, stereo: 1,            // two seconds of suction, rising: a partner is being drunk out of you
     draw: c => {
       c.noise({ F: [500, 900, 1800, 4400], q: 5, dur: 2, a: 1.3, hold: 1, amp: 1.2, am: 0.7, amHz: 13 }).tone({ f: 196, f2: 784, dur: 2, a: 1.2, hold: 1, h: REED, amp: 0.4, vib: 0.02, vibHz: 9 });
       for (let i = 0; i < 24; i++) c.bubble({ t: 1.95 * (i / 24) ** 0.62, f: 300 + i * 48, up: 1.8, d: 0.014, amp: 0.5 + i * 0.03, pan: i % 2 ? 0.35 : -0.35 });
     } },
-  f_attach: { gap: 0.16, max: 2, lvl: -17, dur: 0.26, vars: 4, jit: 0.06, must: 1, front: 0.22, dip: 0.42, tire: [0.95, 0.6, 4],   // a leech bites on, and drinks: a pinch, then a squeal of suction
+  f_attach: { alarm: 0.25, gap: 0.16, max: 2, lvl: -17, dur: 0.26, vars: 4, jit: 0.06, must: 1, front: 0.22, dip: 0.42, tire: [0.95, 0.6, 4],   // a leech bites on, and drinks: a pinch, then a squeal of suction
     draw: (c, v) => tick(c, 0, 2.6, 3600).noise({ t: 0.01, F: [1500, 3600, 2300], q: 6, dur: 0.17, a: 0.05, d: 0.03, amp: 2 }).tone({ t: 0.01, f: 880 + v * 40, f2: 1480, slide: 0.12, dur: 0.18, a: 0.03, d: 0.035, h: REED, amp: 0.7, am: 0.6, amHz: 44 }).bubble({ t: 0.14, f: 460 + v * 50, up: 2, d: 0.02, amp: 1.3 }) },
-  f_strike: { must: 1, front: 0.2, dip: 0.55, gap: 0.1, max: 3, lvl: -17, dur: 0.4, vars: 3, jit: 0.07,
+  f_strike: { alarm: 0.25, must: 1, front: 0.2, dip: 0.55, gap: 0.1, max: 3, lvl: -17, dur: 0.4, vars: 3, jit: 0.07,
     draw: (c, v) => tick(c, 0, 2.4, 4200).noise({ F: [5200, 1500, 500], q: 1.6, dur: 0.1, a: 0.001, d: 0.024, amp: 1.6 }).tone({ t: 0.03, f: 185 + v * 12, f2: 58, slide: 0.05, dur: 0.34, a: 0.0008, d: 0.06, h: DEEP, amp: 1.3 }).creak({ t: 0.03, dur: 0.14, r0: 240, r1: 60, f: 1800, q: 4, a: 0.001, d: 0.04, amp: 0.8 }).drive(1.8) },
-  f_stolen: { must: 1, front: 0.5, dip: 0.5, gap: 0.3, max: 1, lvl: -18, dur: 1.2, key: 1, wet: 1, stereo: 1,   // the join played backwards
+  f_stolen: { alarm: 0.5, must: 1, front: 0.5, dip: 0.5, gap: 0.3, max: 1, lvl: -18, dur: 1.2, key: 1, wet: 1, stereo: 1,   // the join played backwards
     draw: c => { pop(c, 0, 1.5, 420); [79, 72, 67, 61].forEach((m, i) => drop(c, 0.05 + i * 0.085, m, 0.9 - i * 0.1, 0.4 - i * 0.25, 0.1)); c.tone({ t: 0.3, f: hz(61), f2: hz(49), slide: 0.6, dur: 0.85, a: 0.01, d: 0.18, h: REED, amp: 0.4 }); } },
   f_scatter: { air: -2, gap: 0.12, max: 2, lvl: -26, dur: 0.42, vars: 3, jit: 0.1, stereo: 1, tire: [0.9, 0.5, 5],        // a school turns and is gone
     draw: (c, v) => { for (let i = 0; i < 14; i++) tick(c, 0.36 * (i / 14) ** 0.7, 1 - i * 0.05, 2300 + i * 170 + v * 200, (i % 2 ? 1 : -1) * (0.2 + i * 0.05)); c.noise({ F: [900, 2600, 4200], q: 1.6, dur: 0.38, a: 0.03, d: 0.09, amp: 0.8, am: 0.8, amHz: 41 }); } },
@@ -599,17 +616,17 @@ const SFX = {
     draw: c => { for (let i = 0; i < 26; i++) { const u = i / 26; c.bubble({ t: 1.05 * u ** 0.6, f: 2600 * 0.16 ** u, up: 1, d: 0.01 + 0.02 * u, amp: 0.5 + u * 0.6, pan: (i % 2 ? 1 : -1) * (1 - u) * 0.9 }); } pop(c, 1.05, 1.1, 170); } },
   f_leap: { gap: 0.1, max: 2, lvl: -21, dur: 0.4, vars: 3, jit: 0.1,
     draw: (c, v) => tick(c, 0, 2.2, 3600).tone({ f: 190 + v * 15, f2: 900, slide: 0.2, dur: 0.36, a: 0.001, d: 0.06, h: WET, vib: 0.12, vibHz: 31 }).noise({ F: [900, 4000, 1600], q: 1.4, dur: 0.26, a: 0.02, d: 0.05, amp: 0.7 }) },
-  f_land: { gap: 0.1, max: 2, lvl: -18, dur: 0.5, vars: 3, jit: 0.08,
-    draw: c => { tick(c, 0, 1.8, 2000).tone({ f: 150, f2: 46, slide: 0.07, dur: 0.4, a: 0.0008, d: 0.075, h: DEEP, amp: 1.3 }).drive(2); grit(c, 0.01, 0.3, 12, 900, 3800, 0.8, 0); } },
-  f_split: { gap: 0.2, max: 2, lvl: -18, dur: 1.2, stereo: 1, wet: 1, key: 1,
-    draw: c => { pop(c, 0, 1.6, 170); spray(c, 0.03, 0.7, 24, 500, 3600, 0.8); [60, 67, 72, 76].forEach((m, i) => drop(c, 0.14 + i * 0.09, m, 0.6, (i - 1.5) * 0.5, 0.08)); } },
-  f_friend: { must: 1, front: 0.9, dip: 0.5, duck: 1.2, gap: 0.5, max: 1, lvl: -17, dur: 2.4, key: 1, wet: 1, stereo: 1,      // it calls, you answer, and the two become one chord
+  f_land: { round: 1, sub: 1, gap: 0.1, max: 2, lvl: -18, dur: 0.5, vars: 3, jit: 0.08,
+    draw: (c, v) => { c.tone({ f: 170, f2: 50, slide: 0.06, dur: 0.35, a: 0.0008, d: 0.06, h: DEEP, amp: 1.3 }).drive(1.7); crack(c, 0, 1.4, 2100 + v * 300); grit(c, 0.01, 0.36, 18, 1400, 5000, 1, 0); } },
+  f_split: { round: 1, gap: 0.2, max: 2, lvl: -18, dur: 1.2, stereo: 1, wet: 1, key: 1,
+    draw: c => { snap(c, 0, 1.1); pop(c, 0, 1.6, 170); spray(c, 0.03, 0.7, 24, 500, 3600, 0.8); [60, 67, 72, 76].forEach((m, i) => drop(c, 0.14 + i * 0.09, m, 0.6, (i - 1.5) * 0.5, 0.08)); } },
+  f_friend: { round: 1, must: 1, front: 0.9, dip: 0.5, duck: 1.2, gap: 0.5, max: 1, lvl: -17, dur: 2.4, key: 1, wet: 1, stereo: 1,      // it calls, you answer, and the two become one chord
     draw: c => {
       pop(c, 0, 1, 330); [[0.02, 64, -0.5], [0.12, 69, -0.5], [0.32, 67, 0.5], [0.42, 72, 0.5]].forEach(([t, m, p]) => drop(c, t, m, 0.95, p, 0.17));
-      [48, 55, 64, 67, 76, 79, 84].forEach((m, i) => c.tone({ t: 0.62 + i * 0.03, f: hz(m), dur: 1.7, a: 0.004, hold: 0.05, d: 0.32, h: i < 3 ? REED : ICE, amp: 0.55 - i * 0.045, pan: (i % 2 ? 1 : -1) * i * 0.12 })); spray(c, 0.6, 0.9, 18, 900, 3800, 0.4);
+      snap(c, 0, 0.8); snap(c, 0.62, 1.1); cilia(c, 0.66, 1.4, 0.45); [48, 55, 64, 67, 76, 79, 84].forEach((m, i) => c.tone({ t: 0.62 + i * 0.03, f: hz(m), dur: 1.7, a: 0.004, hold: 0.05, d: 0.32, h: i < 3 ? REED : ICE, amp: 0.55 - i * 0.045, pan: (i % 2 ? 1 : -1) * i * 0.12 })); spray(c, 0.6, 0.9, 18, 900, 3800, 0.4);
     } },
-  f_gift: { must: 1, front: 0.6, dip: 0.5, duck: 0.8, gap: 0.4, max: 1, lvl: -18, dur: 1.8, key: 1, wet: 1, stereo: 1,
-    draw: c => { c.noise({ F: [600, 4200], q: 2.5, dur: 0.2, a: 0.19, d: 0.008, amp: 0.8 }); pop(c, 0.2, 1.4, 260); [67, 72, 76, 79, 84, 91].forEach((m, i) => drop(c, 0.22 + i * 0.06, m, 0.85 - i * 0.06, (i - 2.5) * 0.3, 0.2, ICE)); c.tone({ t: 0.2, f: hz(48), dur: 1.4, a: 0.02, hold: 0.2, d: 0.25, h: REED, amp: 0.4 }); } },
+  f_gift: { round: 1, must: 1, front: 0.6, dip: 0.5, duck: 0.8, gap: 0.4, max: 1, lvl: -18, dur: 1.8, key: 1, wet: 1, stereo: 1,
+    draw: c => { c.noise({ F: [600, 4200], q: 2.5, dur: 0.2, a: 0.19, d: 0.008, amp: 0.8 }); pop(c, 0.2, 1.4, 260); [91, 84, 79, 76, 72, 67].forEach((m, i) => drop(c, 0.22 + i * 0.075, m, 0.6 + i * 0.06, (i - 2.5) * 0.3, 0.2, ICE)); c.tone({ t: 0.2, f: hz(48), dur: 1.4, a: 0.02, hold: 0.2, d: 0.25, h: REED, amp: 0.4 }); } },
   f_visitor: { must: 1, duck: 3, gap: 4, max: 1, lvl: -17, dur: 5.2, key: 1, wet: 1, stereo: 1,          // something vast, passing. A call with no hurry in it
     draw: c => {
       [[0, 36, 43], [1.7, 34, 41]].forEach(([t, a, b]) => {
@@ -618,16 +635,16 @@ const SFX = {
       });
       c.creak({ t: 0.2, dur: 4.4, r0: 5, r1: 9, f: 420, f2: 1100, q: 7, a: 1.5, hold: 1, d: 0.5, amp: 1.2 });
     } },
-  f_roll: { gap: 0.3, max: 2, lvl: -21, dur: 0.8, vars: 3, jit: 0.06, stereo: 1, tire: [0.93, 0.5, 8],
+  f_roll: { sub: 2, gap: 0.3, max: 2, lvl: -21, dur: 0.8, vars: 3, jit: 0.06, stereo: 1, tire: [0.93, 0.5, 8],
     draw: c => { c.tone({ f: 74, f2: 52, dur: 0.75, a: 0.05, d: 0.15, h: DEEP, amp: 1.2, am: 0.5, amHz: 13 }).noise({ F: [300, 900, 260], q: 1.6, dur: 0.7, a: 0.12, d: 0.12, amp: 1.2 }).drive(2); grit(c, 0.04, 0.6, 16, 900, 3600, 0.8); } },
 };
 
 // The ten partners. Each has its own voice, in the key of the music: what it is made of, then what it does.
 const SIG = {
-  sulfur: c => { grit(c, 0, 0.5, 14, 1600, 4800, 0.7); spray(c, 0, 0.5, 10, 260, 900, 0.9); [48, 55, 60].forEach((m, i) => c.tone({ t: i * 0.11, f: hz(m), dur: 0.45, a: 0.004, d: 0.1, h: REED, amp: 0.8, pan: i * 0.3 - 0.3 })); },   // a vent: gurgle, grit, brass
+  sulfur: c => { grit(c, 0, 0.6, 26, 2200, 6000, 1.5, 0.9); cilia(c, 0.05, 0.6, 0.5, 2600, 5200, 33); spray(c, 0, 0.5, 10, 380, 1300, 0.9); [55, 60, 67].forEach((m, i) => c.tone({ t: i * 0.11, f: hz(m), dur: 0.45, a: 0.004, d: 0.1, h: REED, amp: 0.8, pan: i * 0.3 - 0.3 })); },   // a vent: gurgle, grit, brass
   aerobe: c => {                                         // an engine catches
-    c.tone({ f: hz(48), f2: hz(60), slide: 0.45, dur: 0.85, a: 0.02, hold: 0.3, d: 0.12, h: REED, am: 0.85, amHz: 26 }); for (let i = 0; i < 9; i++) tick(c, 0.45 * (i / 9) ** 0.6, 0.5 + i * 0.09, 2600 + i * 200, i % 2 ? 0.4 : -0.4);
-    drop(c, 0.45, 72, 1, 0, 0.12); drop(c, 0.45, 76, 0.7, 0.3, 0.12);
+    c.tone({ f: hz(48), f2: hz(60), slide: 0.45, dur: 0.85, a: 0.02, hold: 0.3, d: 0.12, h: REED, am: 0.85, amHz: 26 }); for (let i = 0; i < 9; i++) tick(c, 0.45 * (i / 9) ** 0.6, 1.3 + i * 0.2, 3000 + i * 300, i % 2 ? 0.4 : -0.4);
+    snap(c, 0.45, 0.8); shine(c, 0.45, 72, 0.9, -0.2, 0.1); drop(c, 0.45, 76, 0.7, 0.3, 0.12, ICE);
   },
   cyano: c => { c.noise({ F: [1500, 5200], q: 1, dur: 0.5, a: 0.4, d: 0.03, amp: 0.4 }); [67, 72, 76, 79, 84].forEach((m, i) => drop(c, i * 0.075, m, 0.8 - i * 0.06, (i - 2) * 0.35, 0.16, ICE)); },   // sunlight, broken up
   cnido: c => {                                          // a spring wound, and let go
@@ -635,8 +652,8 @@ const SIG = {
     [[0.25, 62, -0.2], [0.33, 69, 0.2], [0.41, 74, 0]].forEach(([t, m, p]) => drop(c, t, m, 0.95, p, 0.07));
   },
   spiro: c => {                                          // a corkscrew
-    for (let i = 0; i < 9; i++) { const f = hz([67, 69][i % 2] + (i > 4 ? 5 : 0)), pan = Math.sin(i) * 0.7, t = i * 0.05; c.bubble({ t, f, up: 0.6, d: 0.022, amp: 0.8, pan }).tone({ t, f, dur: 0.12, a: 0.002, d: 0.024, h: WET, amp: 0.7, pan }); tick(c, t, 0.4, 4200, pan); }
-    drop(c, 0.46, 79, 1, 0, 0.12);
+    for (let i = 0; i < 9; i++) { const f = hz([67, 69][i % 2] + (i > 4 ? 5 : 0)), pan = Math.sin(i) * 0.7, t = i * 0.05; c.bubble({ t, f, up: 0.6, d: 0.022, amp: 0.8, pan }).tone({ t, f, dur: 0.12, a: 0.002, d: 0.024, h: WET, amp: 0.7, pan }); tick(c, t, 1.4, 4200 + i * 150, pan); }
+    shine(c, 0.46, 79, 0.9, 0, 0.11);
   },
   vibrio: c => {                                         // it lights up
     [[74, -0.5], [74.2, 0.5], [81, -0.3], [86, 0.3]].forEach(([m, p], i) => c.tone({ t: i > 1 ? 0.22 : 0, f: hz(m), dur: 0.8, a: i > 1 ? 0.002 : 0.16, d: 0.16, h: ICE, amp: 0.8, pan: p })); tick(c, 0.22, 1.6, 5200).noise({ t: 0.22, F: [5000, 1800], q: 1.2, dur: 0.12, a: 0.0006, d: 0.025, amp: 0.7 });
@@ -644,15 +661,15 @@ const SIG = {
   kappa: c => {                                          // it fizzes, and is not quite right
     c.noise({ F: [1200, 4600, 2400], q: 1, dur: 0.6, a: 0.03, d: 0.14, amp: 0.5, am: 0.9, amHz: 53 }); [62, 69, 67].forEach((m, i) => c.tone({ t: i * 0.13, f: hz(m), dur: 0.4, a: 0.003, d: 0.08, fm: 2.6, fmR: 1.41, fmD: 0.12, h: WET, amp: 0.9, pan: i * 0.3 - 0.3 })); spray(c, 0.1, 0.5, 12, 1200, 4200, 0.6);
   },
-  rhizo: c => [55, 60, 62, 67, 72].forEach((m, i) => { tick(c, i * 0.085, 0.8, 2700, (i - 2) * 0.25).tone({ t: i * 0.085, f: hz(m), dur: 0.4, a: 0.0008, d: 0.055, h: [[1, 1, 1], [3.98, 0.5, 0.35], [9.2, 0.25, 0.15]], pan: (i - 2) * 0.25 }); }),   // wood, warm
+  rhizo: c => [55, 60, 62, 67, 72].forEach((m, i) => { tick(c, i * 0.085, 2.2, 3400 + i * 300, (i - 2) * 0.4).tone({ t: i * 0.085, f: hz(m), dur: 0.4, a: 0.0008, d: 0.055, h: [[1, 1, 1], [3.98, 0.5, 0.35], [9.2, 0.25, 0.15]], pan: (i - 2) * 0.25 }); }),   // wood, warm
   hypha: c => {                                          // threads plucked, further and further out
-    c.creak({ dur: 0.5, r0: 20, r1: 45, f: 700, f2: 1700, q: 6, a: 0.05, hold: 0.2, d: 0.1, amp: 0.7 }); [43, 48, 55, 60, 64, 67].forEach((m, i) => tick(c, i * 0.06, 0.6, 3000).tone({ t: i * 0.06, f: hz(m) * 1.02, f2: hz(m), slide: 0.03, dur: 0.6, a: 0.0008, d: 0.09, h: REED, amp: 0.85 - i * 0.06, pan: (i % 2 ? 1 : -1) * (0.2 + i * 0.13) }));
+    c.creak({ dur: 0.5, r0: 20, r1: 45, f: 700, f2: 1700, q: 6, a: 0.05, hold: 0.2, d: 0.1, amp: 0.7 }); [43, 48, 55, 60, 64, 67].forEach((m, i) => tick(c, i * 0.06, 2, 3000 + i * 500, side(i) * 0.6).tone({ t: i * 0.06, f: hz(m) * 1.02, f2: hz(m), slide: 0.03, dur: 0.6, a: 0.0008, d: 0.09, h: REED, amp: 0.85 - i * 0.06, pan: (i % 2 ? 1 : -1) * (0.2 + i * 0.13) }));
   },
   bdello: c => {                                         // a hunter, twice round
     [0, 0.07, 0.14, 0.32, 0.39, 0.46].forEach((t, i) => { const f = hz(i < 3 ? 72 : 79), pan = i % 2 ? 0.5 : -0.5; tick(c, t, 1.2, 3600 + i * 200, pan).tone({ t, f: f * 0.8, f2: f, slide: 0.03, dur: 0.1, a: 0.001, d: 0.02, h: REED, amp: 0.9, pan }); }); c.noise({ F: [1200, 4200, 1500], q: 3, dur: 0.6, a: 0.3, d: 0.08, amp: 0.4, am: 0.8, amHz: 60 });
   },
 };
-for (const k in SIG) SFX['sig_' + k] = { part: 1, gap: 0.05, max: 3, lvl: -20, dur: 1.1, key: 1, wet: 1, stereo: 1, front: 0.05, dip: 0.6, draw: SIG[k] };
+for (const k in SIG) SFX['sig_' + k] = { round: 1, part: 1, gap: 0.05, max: 3, lvl: -20, dur: 1.1, key: 1, wet: 1, stereo: 1, front: 0.05, dip: 0.6, draw: SIG[k] };
 
 // The seal over a way out, by what it is made of. One piece of each: chunk(canvas, time, loudness, place, variation 0..1).
 const STUFF = {
@@ -679,7 +696,7 @@ for (const [kind, [mood, chunk]] of Object.entries(STUFF)) {
       const at = 70 / 60; tick(c, 0, 3, 2600).tone({ f: 130, f2: 40, slide: 0.15, dur: 0.8, a: 0.001, d: 0.15, h: DEEP, amp: 1.8 }).noise({ F: [5200, 1100, 300], q: 0.9, dur: 0.4, a: 0.0008, d: 0.06, amp: 1.7 });
       for (let i = 0; i < 4; i++) chunk(c, i * 0.03, 2, i % 2 ? 0.4 : -0.4, i / 4); rubble(c, 0.1, at - 0.2, 26, 1.1); for (const p of [-0.5, 0.5]) c.noise({ F: [240, 900, 3000], q: 1.6, dur: at, a: at * 0.95, d: 0.02, amp: 0.7, pan: p });
     } });
-  row('sealburst', { gap: 1, max: 1, lvl: -12, dur: 1.8, duck: 1.6, must: 1, front: 1.2, dip: 0.3,        // forced by the tide: sour, saturated, no order in it
+  row('sealburst', { alarm: 0.5, gap: 1, max: 1, lvl: -12, dur: 1.8, duck: 1.6, must: 1, front: 1.2, dip: 0.3,        // forced by the tide: sour, saturated, no order in it
     draw: c => {
       c.noise({ type: 'hp', f: 2400, dur: 0.03, a: 0.0003, d: 0.005, amp: 2.2 }).tone({ f: 175, f2: 33, slide: 0.13, dur: 1, a: 0.0008, d: 0.19, h: DEEP, amp: 2 });
       for (const [f, p] of [[233, -0.4], [247, 0.4]]) c.tone({ f, f2: 95 + p * 8, slide: 0.75, dur: 1.4, a: 0.002, d: 0.24, h: REED, amp: 0.7, pan: p });
@@ -700,10 +717,9 @@ const penta = i => PENTA[mod(i, 5)] + 12 * Math.floor(i / 5);
 // --- round 6: the microcosmos. One sound for the one thing each species does (docs/ROUND6.md). The first field is
 // where it lives, so that it is drawn with that stratum; an animal that strays is drawn when first asked for.
 // A wind-up lasts exactly the ticks the animal takes, and stops when it strikes.
-const WARN = { must: 1, front: 0.35, dip: 0.45, lvl: -17, gap: 0.15, max: 2 };
+const WARN = { must: 1, alarm: 0.2, front: 0.35, dip: 0.45, lvl: -17, gap: 0.15, max: 2 };
 const SLATE = [[1, 1, 1], [1.59, 0.7, 0.7], [2.83, 0.5, 0.5], [4.51, 0.3, 0.3]];      // a flat plate, struck
 const PIPE = [[1, 1, 1], [3, 0.6, 0.8], [5, 0.34, 0.6], [7, 0.2, 0.5], [9, 0.1, 0.4]]; // a stopped pipe: hollow
-const side = i => (i % 2 ? 1 : -1);
 const MICRO = {
   chrom: ['vent mat', { dur: 0.62, vars: 3 }, (c, v) => {                   // a crowd runs into the dark, stops dead, backs off
     c.tone({ f: 88 + v * 9, f2: 132, dur: 0.24, a: 0.02, hold: 1, h: REED, amp: 0.7, am: 0.9, amHz: 47, pan: -0.5 }); tick(c, 0.24, 2.2, 2600);
@@ -798,6 +814,34 @@ const MICRO = {
     for (let w = 0; w < 23; w++) { const t = 0.02 + 4.9 * (w / 23) ** 0.94, e = w < 19 ? 1 : (23 - w) / 5; for (let i = 0; i < 4; i++) tick(c, t + i * 0.019, (0.9 - i * 0.14) * e, 1900 + i * 520, side(w) * 0.8); c.tone({ t, f: 128 + (w % 4) * 9, f2: 70, dur: 0.14, a: 0.001, d: 0.032, h: DEEP, amp: 1.2 * e, pan: side(w) * 0.35 }); }
     for (const p of [-0.8, 0.8]) c.noise({ F: [600, 2600, 1500, 3200, 1900, 3600, 700], q: 1.6, dur: 5.1, a: 0.35, hold: 3.4, d: 0.35, amp: 0.55, am: 0.7, amHz: 4.6 + p * 0.3, pan: p });
     [[48, 0, -0.5], [55, 0.8, 0.5], [60, 1.6, -0.3], [67, 2.4, 0.3], [72, 3.2, 0]].forEach(([m, t, p]) => c.tone({ t, f: hz(m), dur: 5.1 - t, a: 0.3, hold: 3.9 - t, d: 0.25, h: REED, amp: 0.3, pan: p })); }],
+  // round 7
+  myxo: ['soil', { dur: 0.4, vars: 3, jit: 0.08, gap: 0.25 }, (c, v) => {      // many small bodies on one: wet clicks close together
+    for (let i = 0; i < 7; i++) tick(c, i * 0.032, 1.9 - i * 0.12, 2900 + i * 260, side(i) * 0.7).bubble({ t: i * 0.032, f: 520 + (i * 2 + v) % 5 * 130, up: 1.3, d: 0.014, amp: 0.9, pan: side(i) * 0.5 }); }],
+  mound: ['soil', { dur: 1.3, vars: 2, key: 1, wet: 1, max: 1 }, (c, v) => {    // the pack climbs onto itself, faster and closer, presses out the water, and is still
+    for (let i = 0; i < 20; i++) { const t = 0.8 * (i / 20) ** 0.7, p = side(i) * (1 - i / 21); tick(c, t, 0.7 + i * 0.05, 2500 + i * 130, p).bubble({ t, f: hz(55 + penta((i + v) % 5 + (i >> 2))), up: 0.7, d: 0.02, amp: 0.9, pan: p }); }
+    c.creak({ dur: 0.84, r0: 30, r1: 210, f: 800, f2: 2900, q: 5, a: 0.7, d: 0.02, amp: 1.1 }).tone({ t: 0.86, f: 150, f2: 62, slide: 0.06, dur: 0.35, a: 0.001, d: 0.07, h: DEEP, amp: 1.6 }); tick(c, 0.86, 2.4, 2200); c.noise({ t: 0.87, F: [4800, 1500], q: 1.6, dur: 0.4, a: 0.01, d: 0.09, amp: 0.8 }); }],
+  spores: ['soil', { dur: 0.9, vars: 3, wet: 1 }, (c, v) => {               // a dry pod bursts, a hundred seeds roll
+    pop(c, 0, 1.4, 260 + v * 30); grit(c, 0.02, 0.7, 34, 1500, 5200, 1.2, 0.9); for (let i = 0; i < 9; i++) tick(c, 0.05 + i * 0.06, 1.3 - i * 0.1, 3000 - i * 160, side(i) * i * 0.1); }],
+  mavir: ['sediment leaf', { dur: 0.6, vars: 3, key: 1, wet: 1, gap: 0.1 }, (c, v) => { // a small glass latch shuts
+    [84, 91].forEach((m, i) => tick(c, i * 0.08, 1.5, 4200 + i * 900, side(i) * 0.4).tone({ t: i * 0.08, f: hz(m - v * 2), dur: 0.36, a: 0.0006, d: 0.07, h: ICE, amp: 1, pan: side(i) * 0.4 })); }],
+  mesod: ['mat sediment', { dur: 0.3, vars: 4, jit: 0.1, gap: 0.15 }, (c, v) => {  // it is gone before you see it move
+c.noise({ F: [700, 2600, 5600], q: 3, dur: 0.075, a: 0.07, d: 0.003, amp: 2.2, pan: -side(v) * 0.5 }).tone({ f: 330 + v * 30, f2: 1100, dur: 0.075, a: 0.06, d: 0.004, h: PIPE, amp: 0.6, pan: -side(v) * 0.5 }); for (let i = 0; i < 4; i++) c.bubble({ t: 0.1 + i * 0.04, f: 1500 - i * 190 + v * 60, up: 0.9, d: 0.009, amp: 0.7 - i * 0.12, pan: side(v) * (0.2 + i * 0.2) }); }],
+  steal: ['mat sediment', { dur: 0.9, vars: 2, key: 1, wet: 1 }, (c, v) => {     // green light changes hands: three warm notes upward
+    snap(c, 0, 0.9); [60, 67, 76].forEach((m, i) => c.bubble({ t: 0.06 + i * 0.1, f: hz(m), up: 1.2, d: 0.03, amp: 1.1, pan: side(i) * 0.3 }).tone({ t: 0.08 + i * 0.1, f: hz(m + 12 - v * 5), dur: 0.5, a: 0.01, d: 0.11, h: REED, amp: 0.6, pan: side(i) * 0.3 })); }],
+  pseud: ['soil leaf', { dur: 0.22, vars: 4, jit: 0.08, gap: 0.06, max: 3 }, (c, v) => { // a spring, a needle
+    snap(c, 0, 1.3); tick(c, 0.004, 2, 5200 + v * 300).tone({ f: 940 + v * 70, f2: 260, slide: 0.03, dur: 0.12, a: 0.0005, d: 0.025, h: SHELL, amp: 1.1 }); }],
+  nibbl: ['sediment mat', { ...WARN, dur: 0.36, vars: 3, jit: 0.07, gap: 0.12 }, (c, v) => { // a bite: crisp shell, wet inside
+    snap(c, 0, 1.5); c.creak({ dur: 0.07, r0: 260, r1: 120, f: 2300, f2: 1100, q: 4, a: 0.001, d: 0.02, amp: 1.8 }).bubble({ t: 0.05, f: 330 + v * 40, up: -0.4, d: 0.03, amp: 1.7 }); tick(c, 0.1, 1.2, 2600); }],
+  halte: ['leaf mat', { dur: 0.45, vars: 3, key: 1, gap: 0.2 }, (c, v) => {      // crumbs picked out of the water, one, two, three
+    [72, 76, 79].forEach((m, i) => c.bubble({ t: i * 0.07, f: hz(m - v * 3), up: 0.9, d: 0.016, amp: 1.2, pan: side(i) * 0.4 })); tick(c, 0.02, 1, 5000); }],
+  eryth: ['sediment', { dur: 0.32, vars: 2, gap: 0.2 }, (c, v) => {            // 14 ticks: the piston is drawn back against a stop
+    c.creak({ dur: 0.22, r0: 60, r1: 300, f: 800, f2: 2600, q: 5, a: 0.15, d: 0.01, amp: 1.5 }).tone({ f: 130 + v * 14, f2: 330, dur: 0.23, a: 0.12, d: 0.01, h: PIPE, amp: 0.9 }); tick(c, 14 / 60, 2.4, 3000); }],
+  thiom: ['vent mat', { dur: 1, vars: 3, key: 1, wet: 1 }, (c, v) => {           // a bead is knocked off a very long string: the sheath tears, and the shock runs down the thread from bead to bead
+    snap(c, 0, 1.3); c.creak({ dur: 0.1, r0: 420, r1: 120, f: 3000, f2: 1300, q: 4, a: 0.0006, d: 0.03, amp: 1.3, pan: -0.6 }); pop(c, 0, 1, 230 + v * 30, -0.6);
+    for (let i = 0; i < 11; i++) { const t = 0.07 + 0.62 * (i / 11) ** 0.75, p = -0.6 + i * 0.15, a = 1 - i * 0.07; tick(c, t, 1.5 * a, 3000 + i * 260, p).tone({ t, f: hz(55 + penta((i + v) % 4 + (i >> 2) * 2)), dur: 0.22, a: 0.0006, d: 0.03, h: PIPE, amp: a, pan: p }); } }],
+  pulse: ['mat soil', { dur: 1.2, vars: 2, key: 1, wet: 1, gap: 2, max: 1 }, (c, v) => {  // a slow charge runs through the film and out: three fronts of current, each nearer and higher
+    for (let i = 0; i < 3; i++) { const t = i * 0.24, p = -0.8 + i * 0.8; c.tone({ t, f: hz(43 + i * 7 - v * 5), f2: hz(48 + i * 7 - v * 5), slide: 0.2, dur: 0.5, a: 0.07, d: 0.1, h: REED, amp: 0.9 - i * 0.1, am: 0.9, amHz: 50, pan: p }).noise({ t, F: [1400 + i * 900, 5200, 3000], q: 1.8, dur: 0.34, a: 0.12, d: 0.05, amp: 1.1, am: 0.95, amHz: 50 + i * 25, pan: p }); }
+    snap(c, 0.72, 1.2); grit(c, 0.72, 0.4, 16, 2600, 7000, 1, 0.9); }],
 };
 // Down it goes: a wide mouth, a stretch, a gulp, and something still kicking inside. `s` is how long it takes.
 const gullet = (c, t0, s, v) => {
@@ -808,11 +852,11 @@ const gullet = (c, t0, s, v) => {
 };
 for (const [k, [mood, o, draw]] of Object.entries(MICRO)) SFX['f_' + k] = { gap: 0.12, max: 2, lvl: -20, stereo: 1, ...(o.must ? {} : { tire: [0.93, 0.55, 6] }), ...o, mood, draw };
 // The number after both is the size of the animal in pixels: larger is lower and slower.
-SFX.gulp = { gap: 0.2, max: 3, lvl: -19, dur: 1.05, vars: 3, jit: 0.05, stereo: 1, tire: [0.93, 0.5, 5], draw: (c, v) => gullet(c, 0, 0.9, v) };
-SFX.spill = { gap: 0.12, max: 2, lvl: -18, dur: 0.95, vars: 3, jit: 0.05, stereo: 1, tire: [0.94, 0.6, 4],     // a full belly tears, and the meal comes out
+SFX.gulp = { sub: 2, gap: 0.2, max: 3, lvl: -19, dur: 1.05, vars: 3, jit: 0.05, stereo: 1, tire: [0.93, 0.5, 5], draw: (c, v) => gullet(c, 0, 0.9, v) };
+SFX.spill = { sub: 2, gap: 0.12, max: 2, lvl: -18, dur: 0.95, vars: 3, jit: 0.05, stereo: 1, tire: [0.94, 0.6, 4],     // a full belly tears, and the meal comes out
   draw: (c, v) => { snap(c, 0, 0.9); pop(c, 0, 1.4, 190 + v * 25); c.creak({ dur: 0.12, r0: 300, r1: 90, f: 1700, f2: 700, q: 4, a: 0.001, d: 0.03, amp: 1.2 }); for (let i = 0; i < 12; i++) c.bubble({ t: 0.06 + 0.5 * (i / 12) ** 1.2, f: 230 + 420 * c.rnd(), up: 0.9, d: 0.03, amp: 1.3 - i * 0.08, pan: side(i) * i * 0.08 }); spray(c, 0.05, 0.7, 14, 900, 3200, 0.45, 0.9); } };
 // A clump of amber debris tears: dry crumbs, soft, far under everything that matters.
-SFX.floc = { busy: 1, gap: 0.15, max: 2, lvl: -34, dur: 0.38, vars: 5, jit: 0.12, stereo: 1, air: 0, tire: [0.92, 0.55, 5],
+SFX.floc = { busy: 1, small: 11, gap: 0.15, max: 2, lvl: -34, dur: 0.38, vars: 5, jit: 0.12, stereo: 1, air: 0, tire: [0.92, 0.55, 5],
   draw: (c, v) => { c.noise({ F: [900 + v * 90, 420], q: 1.4, dur: 0.16, a: 0.008, d: 0.035, amp: 0.7 }); grit(c, 0, 0.32, 20, 600, 2600, 1, 0.7); for (let i = 0; i < 4; i++) c.tone({ t: 0.01 + i * 0.05 + c.rnd() * 0.03, f: 300 + c.rnd() * 260, dur: 0.05, a: 0.0008, d: 0.008, h: SLATE, amp: 0.5 - i * 0.08, pan: side(i) * 0.4 }); } };
 // Species whose behaviour already has a name of its own.
 const ALIAS = { f_param: 'f_dart', f_bacill: 'f_slide', f_synura: 'f_glass', f_didin: 'f_swallow', f_wmite: 'f_ride', f_kentro: 'f_harvest', f_nostoc: 'f_harvest', swallow: 'gulp' };
@@ -863,24 +907,25 @@ const MINOR = [0, 2, 3, 5, 7, 8, 10], PHRYGIAN = [0, 1, 3, 5, 7, 8, 10];
 // light: the optics of the stratum [name, seconds between strokes, gain]: a quiet layer from LIGHTS.
 // thin: how much of the bowed drone is left beside it.
 // floor: the arrangement never thins out below this intensity.
+// far: one of the stratum's own voices (never a warning), heard now and then from a long way off, slowed down.
 const MOODS = {
   title: { tonic: 62, scale: DORIAN, pent: 0, bpm: 72, hold: 2, floor: 0, cap: 0.55, lead: 0.8, glass: 1.1, bright: 0.45, sub: 0.5,
     bed: ['lowpass', 240, 0.5], grain: 'bubble', rain: 0.05, cycles: [7, 5, 3], arps: [7, 5],
     chords: [[0, 3, 0, 4], [0, 6, 3, 0], [2, 6, 3, 4]], lines: ['0:4:26 32:3:12 48:0:16', '8:7:20 32:6:10 44:4:20', '0:1:14 16:2:14 32:4:30'] },
   vent: { tonic: 60, scale: MINOR, pent: 3, bpm: 100, hold: 4, floor: 0, lead: 0.4, glass: 0.6, bright: 0.2, sub: 1,
-    thin: 0.42, light: ['dark', 6.4, 1.9], bed: ['lowpass', 110, 1.2], grain: 'bubble', rain: 0.08, cycles: [5, 7, 11], arps: [5, 7],
+    thin: 0.42, light: ['dark', 6.4, 1.9], far: 'f_magneto', bed: ['lowpass', 110, 1.2], grain: 'bubble', rain: 0.08, cycles: [5, 7, 11], arps: [5, 7],
     chords: [[0, 0, 5, 0], [0, 3, 0, 6], [5, 3, 0, 0]], lines: ['0:0:28 36:2:24', '8:4:36 48:2:16', '0:-1:20 24:0:40'] },
   mat: { tonic: 57, scale: LYDIAN, pent: 4, bpm: 104, hold: 2, floor: 0, lead: 0.55, glass: 1.5, bright: 0.6, sub: 0.35,
-    thin: 0.6, light: ['relief', 3.3, 1.7], bed: ['lowpass', 520, 0.34], grain: 'bubble', rain: 0.07, cycles: [3, 7, 5], arps: [7, 6, 5],
+    thin: 0.6, light: ['relief', 3.3, 1.7], far: 'f_glass', bed: ['lowpass', 520, 0.34], grain: 'bubble', rain: 0.07, cycles: [3, 7, 5], arps: [7, 6, 5],
     chords: [[0, 1, 0, 5], [5, 2, 0, 1], [2, 5, 1, 0]], lines: ['0:4:24 32:6:12 48:7:16', '0:9:20 24:8:12 40:4:24', '8:2:16 28:4:12 44:6:20'] },
   sediment: { tonic: 59, scale: MINOR, pent: 2, bpm: 112, hold: 4, floor: 0, lead: 0.3, glass: 0.45, bright: 0.3, sub: 0.6,
-    thin: 0.6, light: ['polar', 3.8, 1.2], bed: ['bandpass', 700, 0.2], grain: 'crackle', rain: 0.4, cycles: [3, 5, 7], arps: [5, 3], dry: 1,
+    thin: 0.6, light: ['polar', 3.8, 1.2], far: 'f_bryo', bed: ['bandpass', 700, 0.2], grain: 'crackle', rain: 0.4, cycles: [3, 5, 7], arps: [5, 3], dry: 1,
     chords: [[0, 5, 0, 6], [0, 0, 3, 0], [2, 5, 3, 0]], lines: ['0:4:12 16:3:12 32:0:28', '16:2:20 44:1:18', '0:0:40 48:4:14'] },
   soil: { tonic: 55, scale: DORIAN, pent: 5, bpm: 92, hold: 2, floor: 0, lead: 0.65, glass: 0.5, bright: 0.24, sub: 0.8,
-    thin: 0.5, light: ['phase', 3.4, 1.8], bed: ['bandpass', 262, 0.7], grain: 'creak', rain: 0.09, cycles: [7, 3, 9], arps: [7, 9],
+    thin: 0.5, light: ['phase', 3.4, 1.8], far: 'f_plana', bed: ['bandpass', 262, 0.7], grain: 'creak', rain: 0.09, cycles: [7, 3, 9], arps: [7, 9],
     chords: [[0, 3, 0, 6], [2, 6, 3, 0], [0, 4, 3, 3]], lines: ['0:4:18 24:2:14 40:0:24', '0:7:22 28:6:10 40:4:22', '8:2:16 28:3:10 40:1:24'] },
   leaf: { tonic: 62, scale: LYDIAN, pent: 9 - 12, bpm: 108, hold: 2, floor: 0, lead: 0.8, glass: 1.3, bright: 0.85, sub: 0.4, wide: 1,
-    thin: 0.5, light: ['fluo', 3.4, 1.6], bed: ['bandpass', 3200, 0.12], grain: 'spark', rain: 0.07, cycles: [5, 3, 7], arps: [5, 7, 6],
+    thin: 0.5, light: ['fluo', 3.4, 1.6], far: 'f_closte', bed: ['bandpass', 3200, 0.12], grain: 'spark', rain: 0.07, cycles: [5, 3, 7], arps: [5, 7, 6],
     chords: [[0, 1, 5, 4], [2, 5, 0, 1], [5, 4, 0, 0]], lines: ['0:4:20 24:7:20 48:8:16', '0:9:26 32:8:12 48:4:16', '0:6:14 16:7:14 32:11:30'] },
   boss: { tonic: 60, scale: PHRYGIAN, pent: 8 - 12, bpm: 126, hold: 2, floor: 0.62, lead: 0.45, glass: 0.4, bright: 0.35, sub: 1, fast: 1,
     bed: ['lowpass', 200, 1.1], grain: 'crackle', rain: 0.2, cycles: [3, 7, 5], arps: [5, 7, 3],
@@ -954,12 +999,16 @@ class Deck {
     // The noise floor: water, or whatever the lens is resting on. It breathes with a slow oscillator.
     const [type, f, g] = m.bed;
     this.bedG = ctx.createGain(); this.bedG.gain.value = 0.2 * g;
-    this.bedG.connect(this.out); this.bedG.connect(this.send);
+    this.drift = ctx.createStereoPanner(); this.bedG.connect(this.drift); this.drift.connect(this.out); this.bedG.connect(this.send);
+    this.tideG = ctx.createGain(); this.tideG.gain.value = 0.09 * g; eng.slower.connect(this.tideG); this.tideG.connect(this.bedG.gain);      // it swells and wanders from side to side, once in 53 seconds
+    this.roam = ctx.createGain(); this.roam.gain.value = 0.55; eng.slower.connect(this.roam); this.roam.connect(this.drift.pan);
     this.bedF = filter(type, f, 0.9, this.bedG);
     this.bed = ctx.createBufferSource(); this.bed.buffer = eng.air; this.bed.loop = true;
     this.bed.connect(this.bedF); this.bed.start(start);
     this.sway = ctx.createGain(); this.sway.gain.value = f * 0.45;
     eng.slow.connect(this.sway); this.sway.connect(this.bedF.frequency);
+    this.away = ctx.createGain(); this.away.gain.value = 0.5; this.awayLP = filter('lowpass', 950, 0.5, this.away); this.away.connect(this.send);      // far off: only its echo reaches you
+    this.call = start + 9 + 14 * eng.rnd(); this.gnaw = 0;
 
     // Echo of five sixteenths on glass and arpeggio: one more loop that never sits on the bar.
     this.echo = ctx.createDelay(2);
@@ -983,8 +1032,8 @@ class Deck {
   }
 
   dispose() {
-    this.eng.slow.disconnect(this.sway);
-    for (const k of ['out', 'send', 'bed', 'bedF', 'bedG', 'sway', 'echo', 'echoLP', 'echoFB', 'echoIn', 'drone', 'droneLP', 'bass', 'lead', 'perc', 'glass', 'arp', 'arpLP', 'grain', 'lamp']) this[k].disconnect();
+    this.eng.slow.disconnect(this.sway); this.eng.slower.disconnect(this.tideG); this.eng.slower.disconnect(this.roam);
+    for (const k of ['out', 'send', 'bed', 'bedF', 'bedG', 'sway', 'echo', 'echoLP', 'echoFB', 'echoIn', 'drone', 'droneLP', 'bass', 'lead', 'perc', 'glass', 'arp', 'arpLP', 'grain', 'lamp', 'drift', 'tideG', 'roam', 'away', 'awayLP']) this[k].disconnect();
   }
 
   // Scale degree -> midi, for any integer degree.
@@ -1043,14 +1092,16 @@ class Deck {
   // --- sounding one sixteenth
   tick() {
     const { m, eng, rnd } = this, t = this.next, at = this.step % this.len, pos = at % 16;
-    const i = clamp(Math.max(eng.level, m.floor), 0, m.cap ?? 1);
+    // Crowded water alone does not make the band play at full strength: the last quarter is for danger to you.
+    const fear = eng.dread(t), i = clamp(Math.max(eng.level * (0.76 + 0.24 * fear), m.floor), 0, m.cap ?? 1);
     if (at === 0) this.compose();
     if (at % (16 * m.hold) === 0) {
       this.setChord(this.prog[at / (16 * m.hold)]);
       this.playDrone(t, this.dt * 16 * m.hold);
     }
     if (pos % 8 === 0) {
-      this.droneLP.frequency.setTargetAtTime((230 + 1100 * m.bright) * (0.8 + 0.7 * i) * (0.75 + 0.5 * rnd()), t, 1.6);
+      this.droneLP.frequency.setTargetAtTime((230 + 1100 * m.bright) * (0.8 + 0.7 * i) * (0.75 + 0.5 * rnd()) * (1 - 0.45 * fear), t, fear > 0.3 ? 0.4 : 1.6);
+      this.lamp.gain.setTargetAtTime(1 - 0.7 * fear, t, 0.5); this.glass.gain.setTargetAtTime(1.7 * (1 - 0.6 * fear), t, 0.4); this.arp.gain.setTargetAtTime(1.6 * (1 - 0.85 * fear), t, 0.25);      // the light shrinks back when you are hurt
       this.drone.gain.setTargetAtTime(0.62 * (m.thin ?? 1) * (1 - 0.2 * i), t, 1);
       // The filter on the arpeggio opens and closes over sixteen bars.
       const wave = 0.5 - 0.5 * Math.cos(TAU * (this.step % 256) / 256);
@@ -1058,6 +1109,9 @@ class Deck {
     }
     if (pos % 4 === 0 && this.light && t >= this.lit) this.playLight(t, i);
     this.playGlass(t, at, i);
+    if (pos % 4 === 0 && fear > 0.3 && t >= this.gnaw) this.playDread(t, fear);
+    if (m.light && i < 0.36 && at % 32 === 0) this.playHeart(t);
+    if (m.far && t >= this.call && i < 0.7) { this.call = t + 16 + 26 * rnd(); eng.part(m.far, t, 0.9 * (1 - i), (rnd() < 0.5 ? 0.5 : 0.375) * 2 ** (m.pent / 12), this.awayLP); }
     if (rnd() < m.rain * (0.6 + 0.6 * i)) this.playGrain(t + rnd() * this.dt);
     if (i > 0.25) this.playPulse(t, at, i);
     if (i > 0.38) this.playArp(t, i);
@@ -1068,19 +1122,8 @@ class Deck {
 
   // Bowed drones, two detuned strings to a voice. Chords overlap for seconds.
   playDrone(t, dur) {
-    const { eng, ctx, m } = this, att = Math.min(2.4, dur * 0.4), rel = Math.min(3, dur * 0.6), stop = t + dur + rel;
-    const string = (f, cents, wave, peak, pan, to) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner();
-      if (wave) o.setPeriodicWave(wave);
-      o.frequency.value = f; o.detune.value = cents; p.pan.value = pan;
-      g.gain.setValueAtTime(0, t);
-      g.gain.linearRampToValueAtTime(peak, t + att);
-      g.gain.setValueAtTime(peak, t + dur);
-      g.gain.linearRampToValueAtTime(0, stop);
-      o.connect(g); g.connect(p); p.connect(to);
-      o.start(t); o.stop(stop + 0.02);
-      o.onended = () => { o.disconnect(); g.disconnect(); p.disconnect(); };
-    };
+    const { eng, m } = this, att = Math.min(2.4, dur * 0.4), rel = Math.min(3, dur * 0.6), stop = t + dur + rel;
+    const string = (f, cents, wave, peak, pan, to) => this.string(t, f, cents, wave, peak, pan, to, att, dur, stop), body = clamp(eng.body / 24, 0, 1);
     const w = m.wide ? 0.8 : 0.5;
     this.voices.forEach((midi, v) => {
       const peak = [0.075, 0.05, 0.038, 0.018][v], pan = [0, -w, w, -w * 0.4][v];
@@ -1088,7 +1131,36 @@ class Deck {
       string(hz(midi), 3 + v, eng.bowWave, peak, pan * 0.5, this.droneLP);
       eng.note(t, 'drone', midi);
     });
-    string(hz(this.voices[0] - 12), 0, null, 0.075 * m.sub, 0, this.bass);
+    string(hz(this.voices[0] - 12), 0, null, (0.06 + 0.03 * body) * m.sub, 0, this.bass);
+    // Your body is in it. From five cells on it hums along, from twelve on in two voices, wider the more there are.
+    if (m.light && eng.body >= 5) string(hz(this.voices[1]), 9, eng.bowWave, 0.012 + 0.06 * body, -0.3 - 0.5 * body, this.lead);
+    if (m.light && eng.body >= 12) string(hz(this.voices[2] + 12), -9, eng.leadWave, 0.006 + 0.034 * body, 0.3 + 0.5 * body, this.lead);
+  }
+
+  // One bowed string from t to stop, at its loudest from t + att to t + dur.
+  string(t, f, cents, wave, peak, pan, to, att, dur, stop) {
+    const { ctx } = this, o = ctx.createOscillator(), g = ctx.createGain(), p = ctx.createStereoPanner();
+    if (wave) o.setPeriodicWave(wave);
+    o.frequency.value = f; o.detune.value = cents; p.pan.value = pan;
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + att);
+    g.gain.setValueAtTime(peak, t + dur);
+    g.gain.linearRampToValueAtTime(0, stop);
+    o.connect(g); g.connect(p); p.connect(to);
+    o.start(t); o.stop(stop + 0.02);
+    o.onended = () => { o.disconnect(); g.disconnect(); p.disconnect(); };
+  }
+
+  // After a wound or a warning two strings a semitone apart gnaw at the fifth, for as long as the fright lasts.
+  playDread(t, fear) {
+    const f = hz(this.voices[1] + 12), len = 2.2; this.gnaw = t + 1.7;
+    for (const [k, p] of [[0, -0.7], [1, 0.7]]) this.string(t, f * 2 ** (k / 12), this.rnd() * 14 - 7, this.eng.bowWave, 0.062 * fear, p, this.lead, 0.12, len * 0.4, t + len);
+  }
+
+  // In calm water: your own pulse, every two bars. A large body beats deeper.
+  playHeart(t) {
+    const b = clamp(this.eng.body / 24, 0, 1), v = 0.16 + 0.16 * b, r = 0.92 - 0.3 * b;
+    this.eng.hit('pulse', t, v, r, this.perc); this.eng.hit('pulse', t + 0.24 + 0.1 * b, v * 0.6, r * 0.94, this.perc);
   }
 
   // The microscope's light, as a layer under everything: strokes that overlap, loudest when it is calm.
@@ -1188,10 +1260,11 @@ class Deck {
 
 export function createEngine(ctx, { seed = 1 } = {}) {
   const eng = {
-    ctx, rnd: rng(seed), level: 0, deck: null, old: [], log: null,
+    ctx, rnd: rng(seed), level: 0, deck: null, old: [], log: null, tap: null,     // for tools/sfx.mjs: log takes the notes of the music, tap every effect that starts
     mood: null, light: null, target: 0, paused: false, volMusic: 1, volSfx: 1,
-    live: 0, fallen: 0, stats: { played: 0, dropped: 0, peak: 0, lost: {}, late: {} },
+    live: 0, fallen: 0, body: 1, fear: 0, fearAt: 0, stats: { played: 0, dropped: 0, peak: 0, lost: {}, late: {} },
   };
+  eng.dread = t => eng.fear * Math.exp((eng.fearAt - t) / 7);
   const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
 
   // --- master: compressor for glue, then a curve that physically ends at 0.95
@@ -1239,7 +1312,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
 
   // --- effects path: its own compressor, so a swarm squeezes itself and not the music
   const sfxComp = ctx.createDynamicsCompressor();
-  sfxComp.threshold.value = -20; sfxComp.knee.value = 12; sfxComp.ratio.value = 6; sfxComp.attack.value = 0.003; sfxComp.release.value = 0.12;
+  sfxComp.threshold.value = -20; sfxComp.knee.value = 12; sfxComp.ratio.value = 6; sfxComp.attack.value = 0.007; sfxComp.release.value = 0.12;
   const sfxVol = gain(1, comp), sfxSend = gain(1, hall);
   sfxComp.connect(gain(0.5, sfxVol));
   // The fuller the water, the thinner each voice: less boom, less hiss, so that many stay a texture.
@@ -1247,8 +1320,14 @@ export function createEngine(ctx, { seed = 1 } = {}) {
   const hiss = shelf('highshelf', 5200, sfxComp), boom = shelf('lowshelf', 210, hiss);
   let density = 0;
   const crowd = gain(1, boom), dry = gain(1, crowd), wet = gain(1, crowd);
-  const front = gain(1, sfxVol), frontWet = gain(1, front);
-  wet.connect(gain(0.3, sfxSend)); frontWet.connect(gain(0.3, sfxSend));
+  const front = gain(1, sfxVol), frontWet = gain(1, front), alarm = gain(1, sfxVol), alarmWet = gain(1, alarm);
+  const pass = (type, f, to) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = 0.6; n.connect(to); return n; };
+  const lean = pass('highpass', 230, dry), leanWet = pass('highpass', 230, wet);      // for a blow that comes too soon after another
+  const far = pass('lowpass', 1500, crowd); far.connect(gain(0.6, sfxSend));          // beyond the edge of the view: dull, and mostly hall
+  for (const g of [wet, frontWet, alarmWet]) g.connect(gain(0.3, sfxSend));
+  // Stepping aside. A short sound never ends the silence that a longer one asked for.
+  const aside = params => { let low = 1, until = -1; return (t, to, end, fast, back) => { if (t < until) { to = Math.min(to, low); end = Math.max(end, until); } low = to; until = end; for (const p of params) { p.cancelScheduledValues(t); p.setTargetAtTime(to, t, fast); p.setTargetAtTime(1, end, back); } }; };
+  const hushCrowd = aside([crowd.gain]), hushFront = aside([front.gain]), hushMusic = aside(paths.map(p => p.duck));
 
   // --- shared music sources
   const wave = h => ctx.createPeriodicWave(new Float32Array(h.length + 1), new Float32Array([0, ...h]), { disableNormalization: true });
@@ -1260,6 +1339,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
   eng.air = air.toBuffer(ctx);
   eng.vibrato = ctx.createOscillator(); eng.vibrato.frequency.value = 4.3; eng.vibrato.start();
   eng.slow = ctx.createOscillator(); eng.slow.frequency.value = 0.07; eng.slow.start();
+  eng.slower = ctx.createOscillator(); eng.slower.frequency.value = 0.019; eng.slower.start();
 
   // --- buffers, drawn on first use or by warm()
   const buffers = new Map();
@@ -1274,12 +1354,13 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     });
   };
   const sfxTakes = (name, k = 0) => cached(name + k, () => {
-    return draft(name, k).map(c => c.render().air(SFX[name].air ?? 5).level(SFX[name].lvl).toBuffer(ctx));
+    return draft(name, k).map(c => c.render().air(SFX[name].air ?? 5).level(SFX[name].lvl, SFX[name].round).toBuffer(ctx));
   });
-  const toneBuffer = (kind, base) => cached(kind + base, () => {
+  const toneCanvas = (kind, base) => {
     const p = TONES[kind], d = p.d * 2 ** ((66 - base) / 24);          // low notes ring longer
-    return new Canvas(p.dur, 1, 50 + base).tone({ f: hz(base), dur: p.dur, d, ...p.o }).level(p.lvl).toBuffer(ctx);
-  });
+    return new Canvas(p.dur, 1, 50 + base).tone({ f: hz(base), dur: p.dur, d, ...p.o });
+  };
+  const toneBuffer = (kind, base) => cached(kind + base, () => toneCanvas(kind, base).level(TONES[kind].lvl).toBuffer(ctx));
   const hitBuffer = name => cached('hit:' + name, () => {
     const d = HITS[name], c = new Canvas(d.dur, 1, 77);
     d.draw(c);
@@ -1307,8 +1388,8 @@ export function createEngine(ctx, { seed = 1 } = {}) {
   // --- effects. Voices are counted by when they should end, not by onended: a suspended context
   // never fires onended, and a stuck counter would silence the game for good.
   const track = {};
-  for (const n of Object.keys(SFX)) track[n] = { last: -1, ends: [], take: 0 };
-  let ends = [], busyEnds = [];
+  for (const n of Object.keys(SFX)) track[n] = { last: -1, ends: [], take: 0, gap: 0, missed: 0 };
+  let ends = [], busyEnds = [], deep = -1, weight = 0, away = 0;     // away: how far beyond the view the sound that is being played lies
   const alive = (list, t) => { let k = 0; for (let i = 0; i < list.length; i++) if (list[i] > t) list[k++] = list[i]; list.length = k; return k; };
 
   // `name`, or `name:word+word:number`. Parsed once per spelling.
@@ -1336,6 +1417,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     if (!row) return false;
     let vol = clamp(num(opts && opts.vol, 1), 0, 2), rate = clamp(num(opts && opts.pitch, 1), 0.25, 4);
     const pan = clamp(num(opts && opts.pan, 0), -1, 1), loud = Math.min(1, vol);
+    away = clamp(num(opts && opts.far, (Math.abs(pan) - 0.72) / 0.28), 0, 1);     // 0.7 is the edge of the view
     if (base === 'eat') {                                // climbs the scale while pickups keep coming
       const i = dance(inARow('eat', t, 0.6), 12);
       rate *= semis(72 + penta(i) - 84);
@@ -1348,17 +1430,19 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     else if (base === 'sealstep') rate *= semis(penta(Math.round(clamp(n / 100, 0, 1) * 5)));
     else if ((base === 'gulp' || base === 'spill') && n) { rate *= clamp((14 / n) ** 0.35, 0.6, 1.35); vol *= clamp((n / 14) ** 0.25, 0.75, 1.3); }
     else if (base === 'pop' && n) { rate *= clamp((6 / n) ** 0.3, 0.6, 1.25); vol *= clamp((n / 6) ** 0.25, 0.85, 1.35); }
+    if (n && (base === 'host' || base === 'divide' || base === 'regrow')) eng.body = n;
     if (!voice(t, row, vol, rate, pan)) return false;
+    if (base === 'celllost') eng.body = Math.max(1, eng.body - 1);
     if (base === 'exchange' && n >= 38 && n < 60) voice(t, 'inhale', 1, 1, pan);
-    if (SFX[row].then) SFX[row].then((part, dt = 0, v = 1, up = 0, side = 0) => voice(t + dt, part, v * loud, semis(up), clamp(pan + side, -1, 1)), word, n, words);
+    if (SFX[row].then) SFX[row].then((part, dt = 0, v = 1, up = 0, side = 0) => voice(t + dt, part, v * loud, semis(up), clamp(pan + side, -1, 1)), word, n, words, base);
     return true;
   };
 
   const voice = (t, name, vol, rate, pan) => {
     if (!has(name) || vol < 0.004) return false;
     const s = SFX[name], tr = track[name];
-    if (tr.last >= 0 && t - tr.last < s.gap) { eng.stats.dropped++; return false; }
-    const total = alive(ends, t), full = total >= MAX_VOICES || (s.busy && alive(busyEnds, t) >= MAX_BUSY);
+    if (tr.last >= 0 && t - tr.last < tr.gap) { eng.stats.dropped++; tr.missed++; return false; }
+    const total = alive(ends, t), full = total >= MAX_VOICES || (s.busy && alive(busyEnds, t) >= (s.small || MAX_BUSY));
     if (alive(tr.ends, t) >= s.max || (full && !s.must)) {
       eng.stats.dropped++;
       if (full && !s.must) eng.stats.lost[name] = (eng.stats.lost[name] || 0) + 1;
@@ -1371,6 +1455,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     }
     const pent = eng.mood ? MOODS[eng.mood].pent : 0;
     if (s.key === 1) rate *= semis(pent);
+    if (s.small && tr.missed) { const m = Math.min(1, Math.log2(1 + tr.missed) / 4); vol *= 1 + 0.35 * m; rate *= 1 - 0.16 * m; }   // it stands for all it left out: a heap is heavier than one
     if (s.jit) rate *= 1 + (eng.rnd() * 2 - 1) * s.jit;
     if (s.busy) vol /= Math.sqrt(1 + total / 10);       // a crowd is a texture, not a sum
     const fill = clamp(total / 16, 0, 1);
@@ -1383,16 +1468,20 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     if (k !== own) rate *= semis(own - k);
     const takes = sfxTakes(name, k), buf = takes[tr.take++ % takes.length];
     const end = t + buf.duration / rate;
-    tr.last = t; tr.ends.push(end); ends.push(end);
+    tr.last = t; tr.missed = 0; tr.gap = s.gap.length ? s.gap[0] + (s.gap[1] - s.gap[0]) * eng.rnd() : s.gap; tr.ends.push(end); ends.push(end);
     if (s.busy) busyEnds.push(end);
     eng.stats.played++; eng.live = total + 1;
     if (eng.live > eng.stats.peak) eng.stats.peak = eng.live;
     if (s.front) {
-      crowd.gain.cancelScheduledValues(t);
-      crowd.gain.setTargetAtTime(s.dip ?? 0.3, t, 0.008);
-      crowd.gain.setTargetAtTime(1, t + s.front, 0.25);
+      hushCrowd(t, s.dip ?? 0.3, t + s.front, 0.008, 0.25);
+      if (s.alarm) hushFront(t, 0.4, t + s.front, 0.008, 0.2);
     }
-    fire(buf, t, vol, rate, s.front ? (s.wet ? frontWet : front) : s.wet ? wet : dry, pan);
+    if (s.alarm) { eng.fear = Math.min(1, eng.dread(t) + s.alarm); eng.fearAt = t; }
+    let to = s.alarm ? (s.wet ? alarmWet : alarm) : s.front ? (s.wet ? frontWet : front) : s.wet ? wet : dry;
+    if (s.sub) { if (t - deep > 0.3 || s.sub > weight) { deep = t; weight = s.sub; } else if (!s.front) to = s.wet ? leanWet : lean; }
+    if (away > 0.2 && !s.must && !s.front) { to = far; vol *= 1 - 0.4 * away; }
+    if (eng.tap) eng.tap.push([t, name, vol, rate, buf, to === lean || to === leanWet]);
+    fire(buf, t, vol, rate, to, pan);
     if (s.hush) for (const n of s.hush) track[n].last = t + 0.1;
     if (s.fall) {
       // Your death: the score drops in the same hard steps as the light, and stays down until the
@@ -1402,9 +1491,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
       ride('duck', 1, t + 6, 0.8);
       eng.fallen = t + 6;
     } else if (s.duck && t > eng.fallen) {
-      for (const p of paths) p.duck.cancelScheduledValues(t);
-      ride('duck', s.duckTo || 0.5, t, 0.05);
-      ride('duck', 1, t + s.duck, 0.5);
+      hushMusic(t, s.duckTo || 0.5, t + s.duck, 0.05, 0.5);
     }
     return true;
   };
@@ -1450,7 +1537,8 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     }
   };
 
-  eng.setMusic = (mood, intensity) => {
+  eng.setMusic = (mood, intensity, body) => {              // body: how many cells you have. Without it the engine counts along with what it plays
+    if (Number.isFinite(body)) eng.body = body; else if (mood === 'title' && eng.mood !== mood) eng.body = 1;
     if (mood !== eng.mood && Object.prototype.hasOwnProperty.call(MOODS, mood)) {
       eng.mood = mood;
       if (warmed) { prepareKey(); work(); }
@@ -1490,7 +1578,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     let takes;
     const steps = [() => {
       takes = draft(n, k);
-      steps.push(...takes.flatMap(c => [...c.ops.splice(0), () => c.air(s.air ?? 5), () => c.level(s.lvl)]), () => { if (!buffers.has(id)) buffers.set(id, takes.map(c => c.toBuffer(ctx))); });
+      steps.push(...takes.flatMap(c => [...c.ops.splice(0), () => c.air(s.air ?? 5), () => c.level(s.lvl, s.round)]), () => { if (!buffers.has(id)) buffers.set(id, takes.map(c => c.toBuffer(ctx))); });
     }];
     const job = { id, steps, first: FIRST.includes(n) };
     if (!job.first) return queue.push(job);
@@ -1518,7 +1606,7 @@ export function createEngine(ctx, { seed = 1 } = {}) {
     for (const n of FIRST) if (SFX[n].key !== 2) prepare(n, 0);
     for (const n of eng.names) if (SFX[n].key !== 2 && !SFX[n].mood) prepare(n, 0);
     for (const n of Object.keys(HITS)) queue.push({ id: 'hit:' + n, steps: [() => hitBuffer(n)] });
-    for (const k of Object.keys(TONES)) for (const b of [52, 60, 68, 76, 84, 92]) queue.push({ id: k + b, steps: [() => toneBuffer(k, b)] });
+    for (const k of Object.keys(TONES)) for (const b of [52, 60, 68, 76, 84, 92]) { const c = toneCanvas(k, b); queue.push({ id: k + b, steps: [...c.ops.splice(0), () => c.level(TONES[k].lvl), () => { if (!buffers.has(k + b)) buffers.set(k + b, c.toBuffer(ctx)); }] }); }
     work();
   };
   return eng;
@@ -1548,7 +1636,7 @@ export const audio = {
         engine = createEngine(new AC({ latencyHint: 'interactive' }), { seed: (Date.now() ^ (Math.random() * 1e9)) >>> 0 });
         engine.setVolume(want.music, want.sfx);
         engine.setPaused(want.paused);
-        if (want.mood) engine.setMusic(want.mood, want.intensity);
+        if (want.mood) engine.setMusic(want.mood, want.intensity, want.body);
         engine.warm(fn => setTimeout(fn, 4));
         setInterval(pump, 60);
         if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => engine && pump());
@@ -1563,10 +1651,10 @@ export const audio = {
   play(name, opts) {
     if (engine) engine.playAt(engine.ctx.currentTime, name, opts);
   },
-  setMusic(mood, intensity) {
-    if (mood === want.mood && intensity === want.intensity) return;
-    want.mood = mood; want.intensity = intensity;
-    if (engine) engine.setMusic(mood, intensity);
+  setMusic(mood, intensity, body) {
+    if (mood === want.mood && intensity === want.intensity && body === want.body) return;
+    want.mood = mood; want.intensity = intensity; want.body = body;
+    if (engine) engine.setMusic(mood, intensity, body);
   },
   setVolume(music, sfx) {
     if (music === want.music && sfx === want.sfx) return;

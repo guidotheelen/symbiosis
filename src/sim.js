@@ -1,15 +1,15 @@
 // SYSTEMS TEAM: the whole game state and its rules. No browser code, no Math.random: a seed plus inputs replays exactly.
-import { rng, hypot } from './px.js';
-import { STRATA, SYM, SY, SYN, MUT, MODS, INKS, TIERS, M, MT, MAXT, OWN, EATS, PREY, THREAT, STILL, BOSSY, BURST, BOSS, CARD, RX } from './data.js';
+import { rng, hypot, clamp } from './px.js';
+import { STRATA, SYM, SY, SYN, MUT, MODS, INKS, TIERS, ARMS, M, MT, MAXT, OWN, EATS, PREY, THREAT, STILL, BOSSY, BURST, BOSS, CARD, RX } from './data.js';
 import * as FA from './fauna.js'; import * as SL from './seal.js'; import * as GEN from './gen.js';
-import { generate, TW, TH, T, WW, WH, W, ROCK, SOFT, DET, SULF, FILM, ROOT, BONE, solid } from './gen.js';
+import { generate, TW, TH, T, WW, WH, W, ROCK, SOFT, DET, SULF, FILM, ROOT, BONE, solid, sealed } from './gen.js';
 import * as CO from './combo.js';
 import { stepMatter, stepChem, stepLight, inFloc } from './matter.js';
 export { TW, TH, WW, WH };
 export const FW = TW >> 1, FH = TH >> 1, FN = FW * FH, MAXM = 7000, HC = 16, HW = WW / HC, HH = Math.ceil(WH / HC), MAXCELLS = 28;
-const { max, min, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, clamp = (v, a, b) => v < a ? a : v > b ? b : v, TAU = PI * 2;
-const SEAL = GEN.SEAL ?? 11, BIND = GEN.BIND ?? 12, plug = t => t === SEAL || t === BIND; // the plug in the way up: solid, and only seal.js may change it (it sets sim.unseal)
+const { max, min, sin, cos, floor, sqrt, abs, PI, atan2 } = Math, TAU = PI * 2;
 const FAR = 380; // px above or below your nucleus. A landscape window is at most 375 px high, also where the camera stops at the edge of the world. Never sideways: a window can be as wide as the world
+const WALL = Uint8Array.from({ length: 256 }, (_, t) => solid(t) ? t === FILM ? 17 : 1 : 0); // for blk(): solid tiles in the low four bits, biofilm in the high ones
 const NOPE = 30000, AROUND = [0, 1, -1, FW, -FW];
 // Balance numbers in one place. Rates are per tick (60 per second).
 export const BAL = {
@@ -21,8 +21,7 @@ export const BAL = {
 };
 const PAIRS = Object.values(SYN), partner = (a, b) => PAIRS.some(p => (p.a === a && p.b === b) || (p.a === b && p.b === a));
 // Who feeds whom, straight from the metabolism table: the pool one guest fills and the other uses.
-const INNER = ['en', 'sug', 'ox', 'co'], feeds = (a, b) => (a !== b && RX[a].out.find(p => INNER.includes(p) && RX[b].in.includes(p))) || null, ARMS = ['cnido', 'spiro', 'vibrio', 'kappa', 'bdello'];
-const WORKS = [['sulfur'], ['cyano', 'aerobe'], ['cyano', 'aerobe'], ['cyano', 'aerobe'], ['cyano', 'aerobe']]; // which producers run in which stratum
+const INNER = ['en', 'sug', 'ox', 'co'], feeds = (a, b) => (a !== b && RX[a].out.find(p => INNER.includes(p) && RX[b].in.includes(p))) || null;
 const DISC = []; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (i * i + j * j < 6) DISC.push(j * TW + i);
 const SAVE_V = 2, KEEP = ['en', 'store', 'sug', 'ox', 'co', 'spd', 'pull', 'dig', 'mem', 'dashCd', 'dashDmg', 'dashT', 'crispr', 'ferm', 'pow', 'film'], POSITIVE = ['store', 'spd', 'mem', 'dashCd', 'dashDmg', 'dashT', 'ferm', 'pow', 'film'];
 const CELL = ['r', 'hp', 'max', 'cd', 'fl', 'born', 'act', 'sd', 'hun', 'dorm', 'link', 'eff', 'lost', 'fuel', 'stab', 'burnt'], NOTE = ['lost', 'host', 'syn', 'copy', 'gene', 'evolve', 'mutation', 'release', 'stratum', 'boss'];
@@ -43,7 +42,7 @@ export class Sim {
     const each = v => Object.fromEntries(SY.map(k => [k, typeof v === 'function' ? v() : v]));
     this.run = { level: 0, div: 1, bio: 0, total: 0, kills: 0, time: 0, syn: new Set(), mut: {}, pow: each(1), lv: each(0), log: [], seen: new Set(), mods: [], lost: 0, taken: 0, chains: new Set(), without: null }; this.leaveOut([]);
     this.s = { cells: [], x: 0, y: 0, vx: 0, vy: 0, dx: 0, dy: -1, en: 30, store: 50, sug: 5, ox: 2, co: 5, spd: 1.22, pull: 30, dig: 1, mem: 1, dash: 0, dcd: 0, dashCd: 70, dashDmg: 8, dashT: 14, crispr: false, ferm: 1, pow: 1, film: 1, rel: 0, relK: null, relOk: true };
-    this.in = { x: 0, y: 0, dash: false, film: false, swap: false, next: false }; this.events = []; this.over = false; this.pending = 0; this.regrow = []; this.owed = 0; this.hold = 0; this.overT = 0; this.tick = 0;
+    this.in = { x: 0, y: 0, dash: false, film: false, swap: false, next: false }; this.events = []; this.over = false; this.pending = 0; this.regrow = []; this.owed = 0; this.hold = 0; this.overT = 0; this.tick = 0; this.acts = { dash: 0, film: 0, dig: 0 }; // what the player has done, for the tutorial
     this.fluxT = {}; this.flux = each(() => ({ n: 0, rate: 0, lim: null, idle: 0, starved: false })); this.env = { su: 0, lt: 0, o2: 0 }; this.links = [];
     this.addCell(null); this.addCell(null);
   }
@@ -90,7 +89,7 @@ export class Sim {
     for (const f of [this.o2, this.su, this.sg, this.lum]) f.fill(0); this.tide = WH + 40; this.tideOn = false;
     const px = this.w.start.x * T, py = this.w.start.y * T; s.x = px; s.y = py; s.vx = s.vy = s.dash = s.dcd = s.rel = 0;
     s.cells.forEach((c, i) => { c.x = px + cos(i * 2.4) * sqrt(i) * 7; c.y = py + sin(i * 2.4) * sqrt(i) * 7; c.vx = c.vy = 0; c.hp = c.max; c.hun = c.dorm = 0; c.lost = c.fed = c.shock = 0; c.to = null; c.ran = -999; c.by = null; }); s.inv = 120; s.en = max(s.en, s.store * BAL.start); s.ox = min(s.ox, BAL.oxBurn / 2);
-    const ex = this.shuffle(Object.keys(MODS)); this.exits = this.w.exits.map((e, i) => ({ x: e.x * T + 2, y: e.y * T - 20, mod: ex[i] })); SL.initSeal?.(this);
+    const ex = this.shuffle(Object.keys(MODS)); this.exits = this.w.exits.map((e, i) => ({ x: e.x * T + 2, y: e.y * T - 20, mod: ex[i] })); SL.initSeal(this);
     this.blocks(); stepLight(this); for (let i = 0; i < 40; i++) stepChem(this); if (lv > 0 && lv < 4) this.gradient(); this.bfs();
     // wild partners: two within sight of the start, the rest spread upward
     const near = this.w.open.filter(p => { const d = hypot(p.x - this.w.start.x, p.y - this.w.start.y); return d > 14 && d < 44; });
@@ -99,7 +98,7 @@ export class Sim {
       const p = i < 2 && near.length ? r.pick(near) : this.w.spot(26, 46, L, 0, i < 4 ? .95 : .7); L.push(p);
       let k = i % 3 === 2 && s.cells.length > 2 ? r.pick(avail) : fresh.length ? fresh.pop() : r.pick(avail); if (lv === 0 && i === 0) { const q = this.has('sulfur') ? avail.find(a => ARMS.includes(a)) : 'sulfur'; if (avail.includes(q)) k = q; }
       // the water changes, so a producer that runs here is always near
-      if (lv && (i === 0 || (i === 1 && lv === 2))) { const q = (lv === 2 ? [...WORKS[lv], 'sulfur'] : WORKS[lv]).filter(a => avail.includes(a) && !L.some(p => p.k === a)); k = q.find(a => !this.has(a)) || q[0] || k; p.k = k; } this.addWild(p.x * T, p.y * T, k);
+      if (lv && (i === 0 || (i === 1 && lv === 2))) { const q = (lv === 2 ? [...STRATA[lv].runs, 'sulfur'] : STRATA[lv].runs).filter(a => avail.includes(a) && !L.some(p => p.k === a)); k = q.find(a => !this.has(a)) || q[0] || k; p.k = k; } this.addWild(p.x * T, p.y * T, k);
     }
     for (const q of this.w.sites || []) if (q.rare) this.addWild(q.x * T, q.y * T, r.pick(avail), { rare: 1 });
     const nr = 190 + (mods.includes('rich') ? 130 : 0); for (let i = 0; i < nr; i++) { const p = r.pick(this.w.open); this.spawn(M.rod, p.x * T, p.y * T); }
@@ -113,9 +112,10 @@ export class Sim {
   addWild(x, y, k, o = {}) { const w = { x, y, k, t: 0, sd: this.r() * 99, vx: 0, vy: 0, ...o }; this.wild.push(w); return w; }
   tile(x, y) { x = x >> 2; y = y >> 2; return x < 0 || x >= TW || y >= TH ? ROCK : y < 0 ? W : this.g[y * TW + x]; }
   sol(x, y) { return solid(this.tile(x, y)); }
-  put(i, t) { if (plug(this.g[i]) && !this.unseal) return; this.g[i] = t; this.dirty = true; this.blk((i % TW) >> 1, floor(i / TW) >> 1); }
+  // Only seal.js may change the plug in the way up (it sets sim.unseal).
+  put(i, t) { if (sealed(this.g[i]) && !this.unseal) return; this.g[i] = t; this.dirty = true; this.blk((i % TW) >> 1, floor(i / TW) >> 1); }
   // block: 0 open, 1 terrain, 2 biofilm (stops water and light, but enemies path to it and chew through)
-  blk(x, y) { let n = 0, m = 0; const g = this.g, o = y * 2 * TW + x * 2; for (const k of [o, o + 1, o + TW, o + TW + 1]) if (solid(g[k])) { n++; if (g[k] === FILM) m++; } this.block[y * FW + x] = n > 2 ? n - m > 2 ? 1 : 2 : 0; }
+  blk(x, y) { const g = this.g, o = y * 2 * TW + x * 2, v = WALL[g[o]] + WALL[g[o + 1]] + WALL[g[o + TW]] + WALL[g[o + TW + 1]], n = v & 15; this.block[y * FW + x] = n > 2 ? n - (v >> 4) > 2 ? 1 : 2 : 0; }
   blocks() { for (let y = 0; y < FH; y++) for (let x = 0; x < FW; x++) this.blk(x, y); }
   fi(x, y) { return clamp(y >> 3, 0, FH - 1) * FW + clamp(x >> 3, 0, FW - 1); }
   bfs(out = this.flow, tx = this.s.x, ty = this.s.y, lim = 9999) {
@@ -196,7 +196,8 @@ export class Sim {
   }
   // Functions with a closure stay out of organisms() and other long loops: one captured variable puts all of them on the heap, for every organism in every tick.
   scan(i, R) {
-    let j = -1; const o = this.ty[i] * MAXT, x = this.x[i], y = this.y[i]; let bd = 1e9; this.near(x, y, R, (q, dx, dy) => { if (q === i || !EATS[o + this.ty[q]]) return; const d = dx * dx + dy * dy; if (d < bd) { bd = d; j = q; } });
+    const { hs, hi, on, ty, x: X, y: Y, sz } = this, o = ty[i] * MAXT, x = X[i], y = Y[i], q = R + this.mz, x0 = max(0, (x - q) >> 4), x1 = min(HW - 1, (x + q) >> 4), y1 = min(HH - 1, (y + q) >> 4); let j = -1, bd = 1e9; // near() written out: 100 calls of a function per look cost more than the look
+    for (let c = max(0, (y - q) >> 4); c <= y1; c++) for (let k = hs[c * HW + x0], e = hs[c * HW + x1 + 1]; k < e; k++) { const m = hi[k]; if (!EATS[o + ty[m]] || !on[m] || m === i) continue; const dx = X[m] - x, dy = Y[m] - y, d = dx * dx + dy * dy, r = R + sz[m]; if (d < bd && d < r * r) { bd = d; j = m; } }
     if (j >= 0 && !this.los(x, y, this.x[j], this.y[j])) j = -1; this.tg[i] = j; if (j >= 0) this.tgG[i] = this.gen[j]; return j;
   }
   // i swallows j whole. T: ticks to digest it. An infected meal infects the eater. Close to you, a quarter of it is spilled as crumbs.
@@ -287,7 +288,7 @@ export class Sim {
     for (const c of s.cells) {
       const dx = c.x - x, dy = c.y - y, R = c.r + this.sz[i]; if (dx * dx + dy * dy >= R * R) continue; const d = hypot(dx, dy) || 1;
       if (s.dash > 0) { CO.strike(this, i, s.dashDmg * (MT[t].r < 4 ? 2 : .35), this.cb.p, -dx / d * 2.4, -dy / d * 2.4); return; }
-      if (t === M.phage) { this.remove(i); this.hurt(c, dmg * (1 + this.run.level * BAL.dmgL) * BAL.biteL[this.run.level] * (s.crispr ? .35 : 1), 'phage', x, y); if (s.crispr) { let q = 0; this.near(x, y, 60, j => { if (THREAT[this.ty[j]] && BURST[this.ty[j]] && !this.inf[j]) { this.infect(j); if (++q > 2) return false; } }); } this.snd('phage', x); this.fx('inject', x, y); return; }
+      if (t === M.phage) { if (FA.guard(this, i)) return; this.remove(i); this.hurt(c, dmg * (1 + this.run.level * BAL.dmgL) * BAL.biteL[this.run.level] * (s.crispr ? .35 : 1), 'phage', x, y); if (s.crispr) { let q = 0; this.near(x, y, 60, j => { if (THREAT[this.ty[j]] && BURST[this.ty[j]] && !this.inf[j]) { this.infect(j); if (++q > 2) return false; } }); } this.snd('phage', x); this.fx('inject', x, y); return; }
       if (big) { c.vx += dx / d * .8; c.vy += dy / d * .8; }
       if (this.pt[i] > this.tick) return; this.pt[i] = this.tick + cd; this.hurt(c, dmg * (1 + this.run.level * BAL.dmgL) * BAL.biteL[this.run.level], big ? this.boss?.k : MT[t].n, x, y); if (!big) { this.vx[i] -= dx / d * 1.6; this.vy[i] -= dy / d * 1.6; } return;
     }
@@ -295,9 +296,9 @@ export class Sim {
   hurt(c, d, by, hx, hy) {
     const s = this.s; if (this.god || this.hold || s.inv > 0 || this.over || this.done || !s.cells.includes(c)) return; if (c === s.cells[0] && s.cells.length > 1) d *= .3;
     c.hp -= d; c.fl = 6; if (hx !== undefined) { const q = hypot(hx - c.x, hy - c.y) || 1; c.hx = (hx - c.x) / q; c.hy = (hy - c.y) / q; } this.hurtBy = by; this.ev('hurt', c.x, c.y); this.snd('hurt', c.x); const sh = this.run.mut.membrane; if (sh && this.cb.shove <= this.tick && hx !== undefined) { this.cb.shove = this.tick + 30; CO.boom(this, c.x, c.y, CO.CB.shove[sh], 4 * sh, 0, 0, sh > 2 ? 1 : 0, 1, 1, { kick: 4, car: 'whip' }); } if (c.hp > 0) return;
-    if (c === s.cells[0]) { this.over = true; this.run.killer = by; this.fx('lyse', c.x, c.y, 9); this.snd('gameover', c.x); this.ev('dead', c.x, c.y); return; }
+    if (c === s.cells[0]) { if (FA.spare(this, c)) return; this.over = true; this.run.killer = by; this.fx('celldie', c.x, c.y); this.snd('gameover', c.x); this.ev('dead', c.x, c.y); return; }
     for (const k in SYN) if (c.sym && this.syn(k) && (SYN[k].a === c.sym || SYN[k].b === c.sym)) { const o = SYN[k].a === c.sym ? SYN[k].b : SYN[k].a; let q = null, bd = 1e9; for (const e of s.cells) { const d = hypot(e.x - c.x, e.y - c.y); if (e.sym === o && !e.shock && d < bd) { bd = d; q = e; } } if (q) { q.shock = BAL.shock; q.dorm = 1; this.ev('shock', q.x, q.y, o); } }
-    s.cells.splice(s.cells.indexOf(c), 1); this.run.lost++; this.fx('lyse', c.x, c.y, 9); this.snd('celllost', c.x); this.ev('celllost', c.x, c.y, c.sym); s.inv = BAL.lossInv; this.note('lost', c.sym);
+    s.cells.splice(s.cells.indexOf(c), 1); this.run.lost++; this.fx('celldie', c.x, c.y); this.snd('celllost', c.x); this.ev('celllost', c.x, c.y, c.sym); s.inv = BAL.lossInv; this.note('lost', c.sym);
     if (c.sym) this.addWild(c.x, c.y, c.sym, { vx: this.r.r(-1, 1), vy: this.r.r(-1, 1), stray: 1 }); if (by === 'phage' && !s.crispr) for (let k = 0; k < 4; k++) this.spawn(M.phage, c.x + this.r.r(-5, 5), c.y + this.r.r(-5, 5));
   }
   hostile() { return this.foes; } // threats only: neutral animals and helpers never take their place
@@ -341,7 +342,7 @@ export class Sim {
     if (s.inv > 0) s.inv--; if (s.dcd > 0 && --s.dcd <= 0) this.ev('dashready', s.x, s.y); const sp = s.spd * (1 + min(.5, this.count('spiro') * .09)) * (this.done ? 0 : 1) * (s.low ? BAL.lowSwim : 1);
     // A press a little too early is kept for a few ticks. A refused one is told once.
     if (I.dash && !s.dq && !this.done) { if (s.dcd > BAL.dashKeep) this.ev('nodash', s.x, s.y, 'wait'); else if (s.en <= 3 && s.dcd <= 0) this.ev('nodash', s.x, s.y, 'energy'); else s.dq = BAL.dashKeep + 1; }
-    if (s.dq && --s.dq === 0 && !(s.dcd <= 0 && s.en > 3)) this.ev('nodash', s.x, s.y, s.en <= 3 ? 'energy' : 'wait'); else if (s.dq && s.dcd <= 0 && s.en > 3 && !this.done) { s.dq = 0; s.dash = s.dashT; s.dcd = s.dashCd; s.en -= 3; this.snd('dash'); this.fx('jet', s.x, s.y); } I.dash = false;
+    if (s.dq && --s.dq === 0 && !(s.dcd <= 0 && s.en > 3)) this.ev('nodash', s.x, s.y, s.en <= 3 ? 'energy' : 'wait'); else if (s.dq && s.dcd <= 0 && s.en > 3 && !this.done) { s.dq = 0; s.dash = s.dashT; s.dcd = s.dashCd; s.en -= 3; this.acts.dash++; this.snd('dash'); this.fx('jet', s.x, s.y); } I.dash = false;
     ix *= sp; iy *= sp; if (s.dash > 0) { s.dash--; ix = s.dx * 4; iy = s.dy * 4; m = 1; }
     const recoil = .3 * m; // at rest the nucleus is not pushed around by its own cells, so the body stays put
     for (let a = 0; a < n; a++) {
@@ -358,7 +359,7 @@ export class Sim {
     if (I.film && s.en > 1.5 && this.tick % 4 === 0 && !this.walled()) {
       const R = 10 + sqrt(n) * 6.2, half = max(4, Math.round(sqrt(n) * 1.6)), bx = s.x - s.dx * R, by = s.y - s.dy * R; let p = 0;
       for (let w = -half; w <= half; w++) for (let q = 0; q < 2; q++) { const x = bx - s.dy * w * 4 - s.dx * q * 3, y = by + s.dx * w * 4 - s.dy * q * 3, i = (y >> 2) * TW + (x >> 2); if (x < 16 || y < 48 || x > WW - 16 || y > WH - 16 || (this.g[i] !== W && (this.g[i] < 8 || solid(this.g[i]))) || cs.some(c => hypot(c.x - x, c.y - y) < c.r + 3)) continue; this.put(i, FILM); this.film[i] = 1600 / s.film; p++; }
-      if (p) { s.en -= p * .16 * s.film; this.snd('secrete', bx); }
+      if (p) { s.en -= p * .16 * s.film; this.acts.film++; this.snd('secrete', bx); }
     }
     this.near(s.x, s.y, 12 + sqrt(n) * 9, i => { if (this.ty[i] !== M.rod) return; for (const c of cs) if (hypot(c.x - this.x[i], c.y - this.y[i]) < c.r + 4) { this.remove(i); this.feed(MT[0].bio, MT[0].e, this.x[i], this.y[i]); return; } });
     const M_ = this.morsels, pull = s.pull + sqrt(n) * 8; let w = 0;
@@ -389,7 +390,7 @@ export class Sim {
     }
     c.x = clamp(c.x, 14, WW - 14); c.y = clamp(c.y, 12, WH - 14);
   }
-  digTile(i, x, y, b) { const t = this.g[i]; this.put(i, W); if (this.syn('wood')) b *= 3; this.feed(b, t === SULF ? .6 : .15, x * 4, y * 4, true); if (t === SULF) this.su[(y >> 1) * FW + (x >> 1)] = 1; this.fx('crumb', x * 4 + 2, y * 4 + 2, t); this.snd('dig', x * 4); if (this.syn('wood')) for (const c of this.s.cells) c.hp = min(c.max, c.hp + .25); }
+  digTile(i, x, y, b) { const t = this.g[i]; this.put(i, W); if (this.syn('wood')) b *= 3; this.feed(b, t === SULF ? .6 : .15, x * 4, y * 4, true); if (t === SULF) this.su[(y >> 1) * FW + (x >> 1)] = 1; this.fx('crumb', x * 4 + 2, y * 4 + 2, t); this.acts.dig++; this.snd('dig', x * 4); if (this.syn('wood')) for (const c of this.s.cells) c.hp = min(c.max, c.hp + .25); }
   feed(b, e, x, y, quiet) { const s = this.s, run = this.run; run.bio += b; run.total += b; s.en = min(s.store, s.en + e * BAL.eat * s.ferm); s.sug = min(30, s.sug + e * BAL.sugar); if (!quiet) this.snd('eat', x); while (run.bio >= this.need()) { run.bio -= this.need(); run.div++; this.owe(); } }
   // One division to give out. While a boss is dying it waits.
   owe() { if (this.hold) this.owed++; else { this.pending++; this.ev('divide', this.s.x, this.s.y); } }
@@ -546,7 +547,7 @@ export class Sim {
     else if (b.st === 'moult') { b.tel = b.stT / 150; if (b.stT > 150) this.bossState('hunt'); }
     b.x = clamp(b.x + cos(b.a) * sp, 30, WW - 30); b.y = clamp(b.y + sin(b.a) * sp, 60, WH - 30); let px = b.x, py = b.y;
     b.segs.forEach((m, i) => { if (!i) { this.x[m] = px; this.y[m] = py; this.an[m] = b.a; return; } const dx = this.x[m] - px, dy = this.y[m] - py, d = hypot(dx, dy) || 1; if (d > 7) { this.x[m] = px + dx / d * 7; this.y[m] = py + dy / d * 7; } this.an[m] = atan2(-dy, -dx); px = this.x[m]; py = this.y[m]; });
-    if (sp && b.t % 3 === 0) { const cx = b.x >> 2, cy = b.y >> 2; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (i * i + j * j < 11) { const x = cx + i, y = cy + j, t = this.g[y * TW + x]; if (x > 3 && y > 11 && x < TW - 4 && y < TH - 4 && solid(t) && !plug(t) && !(t === FILM && b.st !== 'hunt')) { this.put(y * TW + x, r() < .06 ? DET : W); if (r() < .25) this.fx('crumb', x * 4, y * 4, 1); } } }
+    if (sp && b.t % 3 === 0) { const cx = b.x >> 2, cy = b.y >> 2; for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) if (i * i + j * j < 11) { const x = cx + i, y = cy + j, t = this.g[y * TW + x]; if (x > 3 && y > 11 && x < TW - 4 && y < TH - 4 && solid(t) && !sealed(t) && !(t === FILM && b.st !== 'hunt')) { this.put(y * TW + x, r() < .06 ? DET : W); if (r() < .25) this.fx('crumb', x * 4, y * 4, 1); } } }
     if (b.t % 90 === 0 && this.hostile() < this.cap()) { const m = b.segs[b.segs.length - 1]; for (let k = 0; k < 6; k++) this.spawn(M.clost, this.x[m], this.y[m]); }
   }
   titan(b) {
@@ -557,7 +558,7 @@ export class Sim {
     else if (b.st === 'anchor') { if (c > 150) this.bossState('burst'); }
     else { b.y += clamp((130 - b.y) * .01, -1, 1); if (c % 5 === 0 && c < 200 && this.hostile() < this.cap() + 500) for (let k = 0; k < 3 * rage; k++) { const m = this.spawn(M.phage, b.x + r.r(-14, 14), b.y - 24 + r.r(-14, 14)); if (m >= 0) { this.vx[m] = r.r(-3, 3); this.vy[m] = r.r(-3, 1); } } if (c > 300) this.bossState('hover'); }
     b.x = clamp(b.x, 60, WW - 60); b.y = clamp(b.y, 70, WH - 60); const P = [[0, -26], [0, 0], [0, 22], [-22, 34], [22, 34]]; b.segs.forEach((m, i) => { this.x[m] = b.x + P[i][0]; this.y[m] = b.y + P[i][1]; });
-    if (b.t % 6 === 0) for (let j = -9; j <= 5; j++) for (let i = -5; i <= 5; i++) { const x = (b.x >> 2) + i, y = (b.y >> 2) + j; if (x > 3 && y > 11 && x < TW - 4 && y < TH - 4 && solid(this.g[y * TW + x]) && !plug(this.g[y * TW + x]) && r() < .4) this.put(y * TW + x, W); }
+    if (b.t % 6 === 0) for (let j = -9; j <= 5; j++) for (let i = -5; i <= 5; i++) { const x = (b.x >> 2) + i, y = (b.y >> 2) + j; if (x > 3 && y > 11 && x < TW - 4 && y < TH - 4 && solid(this.g[y * TW + x]) && !sealed(this.g[y * TW + x]) && r() < .4) this.put(y * TW + x, W); }
   }
   // The needle pierces terrain but not biofilm: b.len is how far it reached.
   strike(b) { this.snd('bossroar', b.x); this.ev('shake', b.x, b.y); b.len = 190; for (let y = b.y + 20; y < b.y + 190; y += 4) { let stop = false; for (let q = -1; q < 2; q++) { const i = (y >> 2) * TW + (b.x >> 2) + q; if (y < 48 || y > WH - 20) continue; if (this.g[i] === FILM) stop = true; if (solid(this.g[i])) this.put(i, W); } if (stop) { b.len = y - b.y; b.hits = 1; break; } } }
@@ -585,7 +586,7 @@ export class Sim {
     if (k % 14 === 0) this.bfs(); if (k % 30 === 0 && this.run.level > 0 && this.run.level < 4) this.gradient(); if (k % 4 === 0) stepChem(this); if (k % 45 === 0) stepLight(this); if (k % 3 === 0) { const L = this.lum; for (let i = 0; i < FN; i++) if (L[i] > 0) L[i] = L[i] < .03 ? 0 : L[i] * .9; }
     stepMatter(this); if (k % 10 === 0 || this.s.dash > 0) this.cover(); this.water(); this.spawner(); this.organisms(); this.metabolism(); this.hosting(); if (this.hold && !--this.hold) for (; this.owed; this.owed--) { this.pending++; this.ev('divide', this.s.x, this.s.y); } if (!this.hold && !this.pending && this.regrow.length && k % this.regrowGap === 0) this.growBack(); if (this.boss) this.bossAI();
     const P = this.shots; for (let q = P.length - 1; q >= 0; q--) { const p = P[q]; p.t++; p.x += p.vx; p.y += p.vy; if (p.t > 260 || this.tile(p.x, p.y) === FILM) { P.splice(q, 1); continue; } for (const c of this.s.cells) if (hypot(c.x - p.x, c.y - p.y) < c.r + 2) { if (this.s.dash <= 0) this.hurt(c, 8, 'shot', p.x, p.y); P.splice(q, 1); break; } }
-    SL.stepSeal?.(this); this.progress();
+    SL.stepSeal(this); this.progress();
   }
   // After the nucleus dies the water goes on: the swarm closes in on the empty place. Nothing here can hurt, feed or count.
   closing() {
@@ -611,8 +612,8 @@ export class Sim {
   progress() {
     const high = this.tide < BAL.tideTop; if (this.s.cells.length >= this.st.need) this.ready = true;
     if (this.st.boss && !this.bossDone && !this.boss && (this.ready || high || this.lt_ > BAL.bossAt * 60)) this.spawnBoss();
-    if (!this.gate && this.bossDone && !this.hold && (this.ready || high)) { this.gate = 1; this.forced = !this.ready; SL.openSeal?.(this, this.forced); if (!this.forced) this.snd('gate'); this.ev('gate', this.s.x, this.s.y); }
-    if (!this.gate) return; if (this.gate < 60) this.gate++; const e = SL.exitAt ? SL.exitAt(this) : this.exits.find(q => hypot(q.x - this.s.x, q.y - this.s.y) < 30);
+    if (!this.gate && this.bossDone && !this.hold && (this.ready || high)) { this.gate = 1; this.forced = !this.ready; SL.openSeal(this, this.forced); if (!this.forced) this.snd('gate'); this.ev('gate', this.s.x, this.s.y); }
+    if (!this.gate) return; if (this.gate < 60) this.gate++; const e = SL.exitAt(this);
     if (e) { this.done = true; this.exitT = 0; this.exit = e; this.snd('ascend'); this.ev('ascend', e.x, e.y); return; }
   }
   nextLevel() { this.pending += this.owed; while (this.regrow.length) this.growBack(); this.run.level++; this.startLevel(this.exit ? [this.exit.mod] : []); }
@@ -623,7 +624,7 @@ export class Sim {
     const run = this.run, o = [], p = [], full = this.s.cells.length >= MAXCELLS, have = [...new Set(this.s.cells.map(c => c.sym).filter(Boolean))];
     if (!full) for (const k of have) p.push({ id: 'rep_' + k, type: 'copy', k, w: 1.25, name: CARD.copy, desc: this.stackDesc(k) });
     for (const k of have) if (run.lv[k] < 5) p.push({ id: 'evo_' + k, type: 'evolve', k, w: .85, name: CARD.evolve, desc: this.stackDesc(k), lv: run.lv[k] + 1 });
-    if (!full) for (const k of SY) if (!have.includes(k) && SYM[k].from <= run.level && this.allowed(k)) p.push({ id: 'hgt_' + k, type: 'gene', k, w: WORKS[run.level].includes(k) ? BAL.geneW : .22, name: CARD.gene, desc: SYM[k].does + CARD.ink(k) });
+    if (!full) for (const k of SY) if (!have.includes(k) && SYM[k].from <= run.level && this.allowed(k)) p.push({ id: 'hgt_' + k, type: 'gene', k, w: STRATA[run.level].runs.includes(k) ? BAL.geneW : .22, name: CARD.gene, desc: SYM[k].does + CARD.ink(k) });
     for (const k in SYN) if (!run.syn.has(k) && !run.without.syn.includes(k) && this.has(SYN[k].a) && this.has(SYN[k].b)) p.push({ id: 'syn_' + k, type: 'syntrophy', k, w: 2.4, name: SYN[k].name, desc: SYN[k].desc, fact: SYN[k].fact });
     for (const k in MUT) if (!MUT[k].spare && (run.mut[k] || 0) < MUT[k].max) p.push({ id: 'mut_' + k, type: 'mutation', k, w: .5, name: MUT[k].name, desc: MUT[k].desc, lv: (run.mut[k] || 0) + 1 });
     // The first division always offers the other half of a chain that works in this water.

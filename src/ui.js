@@ -4,12 +4,12 @@ import { GLYPH } from './art-font.js';
 import { INK, COL } from './view.js';
 import * as VF from './view-fx.js';
 import * as D from './data.js'; import * as FA from './fauna.js';
-import { WH } from './sim.js';
+import { WH } from './sim.js'; import { hypot } from './px.js';
 import { Flow } from './ui-flow.js';
 import { LOGO } from './ui-logo.js';
 import { save, learn } from './save.js';
 import { Light } from './ui-light.js';
-const { STRATA, SYM, SYN, MODS, MT, M } = D, { min, max, round, floor, hypot, abs, sqrt } = Math, clamp = (v, a, b) => min(b, max(a, v));
+const { STRATA, SYM, SYN, MODS, MT, M } = D, { min, max, round, floor, abs, sqrt } = Math, clamp = (v, a, b) => min(b, max(a, v));
 const FN = {}; // sprite names of the letters, joined once
 const SWAP = { 'µ': 'u', '×': 'x', '→': '>', '·': '-', '=': '-', '°': '', '[': '(', ']': ')', _: '-' };
 const TYPE = { copy: 'REPLICATION', evolve: 'SELECTION', gene: 'GENE TRANSFER', syntrophy: 'SYNTROPHY', mutation: 'MUTATION' };
@@ -19,30 +19,30 @@ const BASIC_DOES = { rod: 'Touch it to eat it.', clost: 'Bites at a touch. It di
 const ROLE = { threat: ['DANGEROUS', 'Dangerous'], helps: ['HELPFUL', 'Helps you'], neutral: ['HARMLESS', 'Harmless'], prey: ['FOOD', 'Food'] }, ROLES = Object.keys(ROLE);
 // home: the strata it lives in, from the casts. The notebook lists it under the first one; 9 = everywhere, 8 = in no cast.
 const ALL = [0, 1, 2, 3, 4], HOME = { rod: ALL, clost: ALL, phage: ALL, cyst: ALL, ciliate: [1, 2, 3, 4], amoeba: [2, 3, 4], seg: [2], titan: [4] };
-const homes = (k, t) => HOME[k] || ALL.filter(l => FA.CAST?.[l]?.some(c => c.t === t));
+const homes = (k, t) => HOME[k] || ALL.filter(l => FA.CAST[l]?.some(c => c.t === t));
 export const ORG = Object.entries(M).filter(([, t]) => MT[t]).map(([k, t]) => { const q = MT[t], home = homes(k, t); return { k, t, n: q.n, role: q.helps ? 'helps' : q.prey ? 'prey' : q.neutral ? 'neutral' : 'threat', rare: !!q.rare, does: q.does || BASIC_DOES[k] || '', fact: q.fact || BASIC[k] || '', home, at: home.length > 4 ? 9 : home[0] ?? 8 }; }).sort((a, b) => a.at - b.at || ROLES.indexOf(a.role) - ROLES.indexOf(b.role) || a.t - b.t);
 for (const o of ORG) { const [g, q] = o.n.split(' '); o.g = o.t < 8 && o.k !== 'ciliate' && o.k !== 'amoeba' || !q ? o.n : ORG.some(z => z !== o && z.n.split(' ')[0] === g) ? `${g[0]}. ${q}` : g; } // the short name: Paramecium, or D. nasutum when two share a genus
-const MEAL = ORG.map(o => ({ o, eats: ORG.filter(z => D.EATS?.[o.t * D.MAXT + z.t]), by: ORG.filter(z => D.EATS?.[z.t * D.MAXT + o.t]) })).reduce((m, q) => (m[q.o.k] = q, m), {});
+const MEAL = ORG.map(o => ({ o, eats: ORG.filter(z => D.EATS[o.t * D.MAXT + z.t]), by: ORG.filter(z => D.EATS[z.t * D.MAXT + o.t]) })).reduce((m, q) => (m[q.o.k] = q, m), {});
 // The caption of a first meeting: its first sentence, and the next ones as long as it stays one short line.
 const LINE = 62, brief = t => { let o = ''; for (const q of String(t).match(/[^.]+\.(?=\s|$)/g) || [t]) { if (o && o.length + q.length > LINE) break; o += q; } return o.trim(); };
 const CUT = { stentor: 3, plana: 2 }; // the state in which a cut half grows back
 const BYTYPE = []; for (const o of ORG) BYTYPE[o.t] = o;
 const SPR = { amoeba: 'nucleus', seg: 'stylet' };
-const COMBO = D.COMBO || {}, combos = Object.keys(COMBO);
+const COMBO = D.COMBO, combos = Object.keys(COMBO);
 // The way out. The words follow the real state of each plug (sim.seal), never sim.gate, which is set long before anything opens.
 const SEAL = { crust: 'mineral crust', skin: 'leathery mat', lining: 'glued lining', roots: 'knot of roots', stoma: 'closed pore' };
-const ALLY = { asgard: 'It handed over a partner. Swim to it and let it in.', physar: 'It grew a vein. Follow it: it ends at something good.', elysia: 'Stay beside it. Your cells heal.', mite: 'It is with you now. It guards you for a minute.', nocti: 'Its flash stunned every threat nearby.', kentro: 'It shares its crop. Rest beside it again when the crop is back.', nostoc: 'It feeds you nitrogen. Your biomass grows while you rest here.', wmite: 'It tows you. Steer it. A dash lets go.', magneto: 'The whole crowd swims to the nearest way up. Follow it.' };
+const ALLY = { asgard: 'It handed over a partner. Swim to it and let it in.', physar: 'It grew a vein. Follow it: it ends at something good.', elysia: 'Stay beside it. Your cells heal.', mite: 'It is with you now. It guards you for a minute.', nocti: 'Its flash stunned every threat nearby.', kentro: 'It shares its crop. Rest beside it again when the crop is back.', nostoc: 'It feeds you nitrogen. Your biomass grows while you rest here.', wmite: 'It tows you. Steer it. A dash lets go.', magneto: 'The whole crowd swims to the nearest way up. Follow it.', mavir: 'It rides with you. Each one stops one phage.', mesod: 'Its chloroplasts circle you. In light they make sugar.', myxo: 'A spore rides with you. If your nucleus dies, it opens.', halte: 'It eats phages and divides. Keep it near.', thiom: 'It leaks sulfide. Your sulfur bacteria live on that.' };
 
 // What killed you, in plain words. Anything not listed is an organism's own name.
 const CAUSE = { tide: 'the phage tide', phage: 'a bacteriophage', worm: 'Nematoda', titan: 'the giant phage', needle: 'the needle of the giant phage', shot: 'a volley from the giant phage' };
-const WEAK = 'Weak attacks, no healing.', NUCLEUS = 'Your nucleus is the cell with the bright core. If it dies, every cell dies.', RULE = [...(D.RULES?.nucleus ? [] : [NUCLEUS]), ...Object.values(D.RULES || {})];
+const WEAK = 'Weak attacks, no healing.', NUCLEUS = 'Your nucleus is the cell with the bright core. If it dies, every cell dies.', RULE = [NUCLEUS, ...Object.values(D.RULES)];
 const PAPER = { H: INK.k, h: INK.k, g: INK.d, d: INK.d }; // the victory plate is printed the other way round: black ink on light
 const MANY = { sulfur: 'sulfur oxidisers', aerobe: 'mitochondria', cyano: 'cyanobacteria', cnido: 'cnidocysts', spiro: 'spirochaetes', vibrio: 'light bacteria', kappa: 'kappa particles', rhizo: 'nitrogen fixers', hypha: 'mycorrhiza', bdello: 'hunter bacteria' };
 const STRIKE = ['sense', 'lunge', 'aim', 'stab'], HOLD = 180, SHOW = 240, REST = 1500; // ticks a prompt stays readable, and ticks before it may return
 const over = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 export class UI {
   constructor(R) { this.R = R; this.t = 0; this.dev = 'key'; this.flow = new Flow(this); this.light = new Light(this); this.clear(); }
-  clear() { this.labels = []; this.msg = this.next = null; this.hits = []; this.tip = null; this.tipT = 0; this.found = []; this.feed = ''; this.flow.reset(); this.mv = 0; this.did = {}; this.rest = {}; this.nuc = 0; this.chained = this.fed = 0; this.hush = this.gateE = 0; this.rdy = this.no = this.noE = this.dcd = 0; this.intro = 0; this.crowd = false; this.capR = null; this.dn = null; this.side = 0; this.put = []; this.capB = 0; this.spot = {}; this.zone = []; this.foe = 0; this.bb = null; this.veil = {}; this.fresh = new Set(); this.meet = this.saw = null; this.meetT = 0; this.hurtT = -999; this.way0 = ''; this.told = {}; this.lowT = 0; this.sealT = -999; }
+  clear() { this.labels = []; this.msg = this.next = null; this.hits = []; this.tip = null; this.found = []; this.feed = ''; this.flow.reset(); this.mv = 0; this.did = {}; this.rest = {}; this.nuc = 0; this.chained = this.fed = 0; this.hush = this.gateE = 0; this.rdy = this.no = this.noE = this.dcd = 0; this.intro = 0; this.crowd = false; this.capR = null; this.side = 0; this.put = []; this.capB = 0; this.spot = {}; this.zone = []; this.foe = 0; this.bb = null; this.veil = {}; this.fresh = new Set(); this.meet = this.saw = null; this.meetT = 0; this.hurtT = -999; this.way0 = ''; this.told = {}; this.lowT = 0; this.sealT = -999; }
 
   // ---- primitives ----------------------------------------------------------
   ch(c) { return GLYPH[c] ? c : SWAP[c] ?? (c === ' ' ? ' ' : ''); }
@@ -128,22 +128,24 @@ export class UI {
     else if (e.k === 'tide') this.say('PHAGE TIDE', 'Infected water is rising. Climb.', 260, INK.c);
     else if (e.k === 'gate') this.hush > 0 ? this.gateE = 1 : s.forced ? this.say('THE TIDE BROKE THE SEAL', 'You are still small. Go up now.', 420, INK.c, 1) : this.say(s.st.boss ? `THE ${s.st.boss === 'worm' ? 'NEMATODE' : 'GIANT PHAGE'} IS DEAD` : 'LARGE ENOUGH', `Swim up and push. The ${SEAL[s.seal?.kind] || 'seal'} will break.`, 360).id = 'ripe';
     else if (e.k === 'sealno') { this.sealT = this.t; const h = e.d?.held, k = h ? 'held' : 'shut'; if (!this.told[k] && !s.boss) { this.told[k] = 1; this.say('THE WAY UP IS SHUT', h ? 'Its keeper is still alive. Kill it first.' : 'Each cell you gain breaks a piece off.', 300).id = 'sealno'; } }
-    else if (e.k === 'tier' && SYM[e.d?.k]) { const q = D.TIERS?.[e.d.k]?.[e.d.tier]; if (q) Object.assign(this.say(q.name.toUpperCase(), q.short || q.desc, 230), { k: e.d.k, tier: e.d.tier }); }
+    else if (e.k === 'tier' && SYM[e.d?.k]) { const q = D.TIERS[e.d.k]?.[e.d.tier]; if (q) Object.assign(this.say(q.name.toUpperCase(), q.short || q.desc, 230), { k: e.d.k, tier: e.d.tier }); }
     else if (e.k === 'combo' && COMBO[e.d]) { this.discover('acts', 'combo:' + e.d); this.say(COMBO[e.d].name.toUpperCase(), COMBO[e.d].desc, 340, INK.U, 1); }
     else if (e.k === 'visitor') { const o = ORG.find(q => q.k === e.d); if (o) { this.discover('org', o.k); this.fresh.delete(o.k); this.say(o.n, brief(o.does), 360, undefined, 1); } }
     else if (e.k === 'ally' && MT[M[e.d]]) { if (!this.told[e.d]) { this.told[e.d] = 1; this.say(MT[M[e.d]].n, ALLY[e.d] || brief(MT[M[e.d]].does), 280); } }
     else if (e.k === 'stolen' && SYM[e.d]) this.say('PARTNER STOLEN', `Your ${SYM[e.d].name.toLowerCase()} is inside the thief. Kill it to get it back.`, 340, INK.c);
+    else if (e.k === 'spore') this.say('SPORE', 'It opened. You live on, once.', 300);
+    else if (e.k === 'pulse') this.say('ELECTRIC PULSE', 'Your biofilm calls. Loose bacteria swim towards it.', 300);
     else if (e.k === 'returned' && SYM[e.d]) this.say(SYM[e.d].name, 'It is free again. Swim to it and let it in.', 260);
-    else if (e.k === 'bossdead') { this.msg = this.next = null; this.intro = 0; this.feed = D.BOSS?.[e.d]?.dead || ''; this.feedT = 260; this.hush = e.d === 'titan' ? 110 : 80; if (s.gate) this.gateE = 1; } // the draft follows a little later
+    else if (e.k === 'bossdead') { this.msg = this.next = null; this.intro = 0; this.feed = D.BOSS[e.d]?.dead || ''; this.feedT = 260; this.hush = e.d === 'titan' ? 110 : 80; if (s.gate) this.gateE = 1; } // the draft follows a little later
     else if (e.k === 'boss') { if (!this.msg?.must) this.msg = null; this.intro = 60; } // first look at it, then read about it
     else if (e.k === 'level') { this.discover('strata', s.st.id); const no = s.run.level ? [] : this.absent(s), t = `${s.st.age} ago. ${s.st.note}`; this.say(s.st.name, no.length ? no : t, no.length ? 480 : 340); }
     else if (e.k === 'chain' && !s.boss && !this.msg?.must && SYM[e.d?.a] && SYM[e.d.b]) { if (!this.chained && this.log && save.runs < 3) { this.fed = 1; this.say(`${SYM[e.d.a].name} feeds ${SYM[e.d.b].name.toLowerCase()}`, [], 300, INK.H); } this.chained = 1; }
-    else if (e.k === 'event' && D.EVENTS?.[e.d]) this.say(D.EVENTS[e.d].name, D.EVENTS[e.d].desc, 210);
+    else if (e.k === 'event' && D.EVENTS[e.d]) this.say(D.EVENTS[e.d].name, D.EVENTS[e.d].desc, 210);
     else if (e.k === 'hurt') { this.hurtT = this.t; const c = s.s.cells[0]; if (c && c.fl > 0 && abs(c.x - e.x) < 1 && abs(c.y - e.y) < 1) this.nuc = 1; }
     else if (e.k === 'shock' && SYM[e.d]) this.say(SYM[e.d].name, 'Its partner died. It stops for 10 s.', 240, undefined, 1, 360);
     else if (e.k === 'dormant' && SYM[e.d]) this.say(SYM[e.d].name, 'Dormant: no fuel for too long.', 150);
     else if (e.k === 'release' && SYM[e.d]) this.say(SYM[e.d].name, 'Released. One cell is vacant.', 160);
-    else if (e.k === 'bossphase' && D.BOSS?.[e.d]) this.say(D.BOSS[e.d].name, D.BOSS[e.d].moult, 200, INK.c);
+    else if (e.k === 'bossphase' && D.BOSS[e.d]) this.say(D.BOSS[e.d].name, D.BOSS[e.d].moult, 200, INK.c);
   }
 
   // What this run will never offer, in one line.
@@ -178,7 +180,7 @@ export class UI {
   guide(s) {
     if (!save.set.guide || this.teach === false || s.done || s.over) { this.tip = null; return; }
     const p = s.s, d = save.tut, near = (r, f) => { let b = null, bd = r; for (let i = 0; i < s.n; i++) if (s.on[i] && f(s.ty[i])) { const q = hypot(s.x[i] - p.x, s.y[i] - p.y); if (q < bd) { bd = q; b = { x: s.x[i], y: s.y[i], d: q }; } } return b; };
-    this.mv += hypot(p.vx, p.vy); if (this.mv > 45) this.did.swim = 1; if (s.run.total > 2.5) this.did.eat = 1; if (s.run.div > 1) this.did.divide = 1;
+    this.mv += hypot(p.vx, p.vy); if (this.mv > 45) this.did.swim = 1; if (s.run.total > 2.5) this.did.eat = 1; if (s.run.div > 1) this.did.divide = 1; for (const k in s.acts) if (s.acts[k]) this.did[k] = 1;
     let nd = false; for (const k in this.did) if (this.did[k] && !d[k]) { d[k] = 1; nd = true; } if (nd) { learn('strata', s.st.id); this.dirty = true; }
     // A prompt stays until it is done or has been readable long enough. Then it rests before it may return.
     let T = this.tip; if (T && d[T.id]) T = this.tip = null; if (T && (!s.trade || this.failing(s))) T.n++; for (const k in this.rest) if (this.rest[k] > 0) this.rest[k]--;
@@ -254,7 +256,7 @@ export class UI {
       const l = [m.b].flat().flatMap((q, i, A) => this.wrap(this.now(q), wr).map(t => [t, A.length > 1 && !i ? INK.h : INK.g])), art = m.k && !B ? 24 : 0, { x, y, w, h } = keep(B ? B.w : max(this.width(m.a) + (m.tier ? 26 : 0), ...l.map(q => this.width(q[0]))) + 12 + art, 17 + l.length * 10 + (b ? 6 : 0));
       this.plate(x, y, w, h, m.c || (m.tier ? INK.H : INK.d)); const tx = x + 6 + art, e = this.text(m.a, tx, y + 4, m.c || (m.tier ? INK.H : INK.h)); if (art) this.R.draw('ui', 'sym_' + m.k, 0, x + 16, y + round(h / 2)); if (m.tier) this.pips(e + 5, y + 5, m.tier, m.n < 50); l.forEach((q, i) => this.text(q[0], tx, y + 15 + i * 10, q[1])); if (b) this.bar(x + 6, y + h - 7, w - 12, b.hp / b.max, INK.c);
     } else if (b) {
-      const on = ['aim', 'sense'].includes(b.st), q = keep(B.w, 24), x = q.x + 6, y = q.y, w = q.w - 12; this.plate(q.x, y, q.w, 24, INK.c); this.text(on ? `Swim away and ${this.key('film')}` : b.name, x, y + 4, on ? INK.H : INK.h); this.rect(x, y + 16, w, 3, INK.s); this.rect(x, y + 16, round(w * clamp(b.hp / b.max, 0, 1)), 3, INK.c); for (let q = 1; q < 4; q++) this.rect(x + round(w * q / 4), y + 16, 1, 3, INK.k);
+      const on = ['aim', 'sense'].includes(b.st), q = keep(B.w, 24), x = q.x + 6, y = q.y, w = q.w - 12; this.plate(q.x, y, q.w, 24, INK.c); this.text(on ? `Swim away and ${this.key('film')}` : b.name, x, y + 4, on ? INK.H : INK.h); this.bar(x, y + 16, w, b.hp / b.max, INK.c); for (let q = 1; q < 4; q++) this.rect(x + round(w * q / 4), y + 16, 1, 3, INK.k);
     }
   }
   // Near the roof the top edge is where you look: the caption goes down to the bottom edge, and comes back a second after you left.
@@ -298,7 +300,7 @@ export class UI {
   line(k, a, sx, sy, body, c = INK.h) { const q = this.place(k, this.width(a) + 8, 12, sx, sy, body); if (q) this.tag(a, q.x, q.y, c); return q; }
   // Three steps of a partner. `fresh` makes the newest one change colour, never look empty.
   pips(x, y, tier, fresh) { for (let i = 0; i < 3; i++) { const on = i < tier; this.rect(x + i * 6, y, 5, 5, !on ? INK.d : fresh && i === tier - 1 && (this.t >> 3) & 1 ? INK.U : INK.H); if (!on) this.rect(x + i * 6 + 1, y + 1, 3, 3, INK.k); } return x + 18; }
-  ink(k) { return VF.RGB?.[VF.PAY?.[k]]?.[2] || INK.h; }
+  ink(k) { return VF.RGB[VF.PAY[k]]?.[2] || INK.h; }
   // four ticks around the thing an instruction is about
   lead(x, y) { const r = 9 + ((this.t >> 4) & 1); this.ticks(round(x) - r, round(y) - r, r * 2 + 1, r * 2 + 1, INK.h); }
   // The size of a small plate: a title, a second line or rows that show partners as chains, and a last line.
@@ -373,13 +375,20 @@ export class UI {
     if (n.length) { const w = max(...n.map(q => this.width(q))), y = my - 14 - n.length * 11; this.rect(10, y - 6, w + 18, n.length * 11 + 9, INK.k); n.forEach((q, i) => this.text(q, 20, y + i * 11, i ? INK.g : INK.h)); }
     this.menu(items, sel, 20, my); const b = save.best; if (b) { this.text('BEST SPECIMEN', R.w - 14, R.h - 40, INK.g, 1, 1); this.text(b.won ? 'Reached the light' : STRATA[b.level]?.name || '', R.w - 14, R.h - 28, INK.h, 1, 1); this.text(`${b.cells} ${b.cells === 1 ? 'cell' : 'cells'}`, R.w - 14, R.h - 16, INK.h, 1, 1); } else this.text('3.8 Ga', R.w - 14, R.h - 16, INK.g, 1, 1);
   }
-  partner(list, sel) {
+  // Six wheels under the eyepiece. sel 0 to 5 is a digit, 6 START, 7 RANDOM.
+  seed(v, sel, kept) {
+    const R = this.R, cx = round(R.w / 2), cy = round(R.h / 2), r = min(92, cy - 56), x0 = cx - 69, set = +v > 0; this.hole(cx, cy, r); this.graticule(cx, cy, r); this.rect(cx - 84, cy - 24, 168, 49, INK.k); this.ticks(cx - 84, cy - 24, 168, 49, INK.g, 5);
+    this.text('SEED', cx, 14, INK.H, 1, .5); this.text('The same number grows the same five layers.', cx, 27, INK.g, 1, .5);
+    [...v].forEach((d, i) => { const x = x0 + i * 24, on = sel === i; if (on) { for (const s of [-1, 1]) for (let k = 0; k < 3; k++) this.rect(x + 9 - k, cy + s * (17 - k), k * 2 + 1, 1, INK.U); this.rect(x + 1, cy + 9, 17, 1, INK.H); } this.text(d, x + 10, cy - 4, on ? INK.H : set ? INK.h : INK.g, 1, .5); this.hit(x - 2, cy - 22, 23, 22, i, { turn: -1 }); this.hit(x - 2, cy, 23, 22, i, { turn: 1 }); });
+    const y = cy + r + 14; this.menu(['START'], sel === 6 ? 0 : -1, cx - 58, y); this.hits[this.hits.length - 1].i = 6; this.menu(['RANDOM'], sel === 7 ? 0 : -1, cx + 22, y); this.hits[this.hits.length - 1].i = 7; if (sel === 6 && (!set || kept)) this.text(set ? 'Replaces the run you left.' : 'Choose a number first.', cx, y + 14, INK.g, 1, .5); this.hint(14, R.h - 14, R.w - 28, 'turn, or type it');
+  }
+  partner(list, sel, seed = '') {
     const R = this.R, W = R.w, cx = round(W / 2), cy = round(R.h * .44), r = min(60, round(R.h / 2) - 66), c = list[sel], S = SYM[c.k], lx = max(14, cx - 208); this.hole(round(R.w / 2), round(R.h / 2), r); this.graticule(round(R.w / 2), round(R.h / 2), r); const my = round(R.h / 2);
-    this.text('FIRST CONTACT', cx, 14, INK.H, 1, .5); this.text('One of them moves in with you. Who?', cx, 27, INK.g, 1, .5); let y = my - 34;
+    this.text('FIRST CONTACT', cx, 14, INK.H, 1, .5); this.text(seed ? `One of them moves in with you. Who?   Seed ${seed}` : 'One of them moves in with you. Who?', cx, 27, INK.g, 1, .5); let y = my - 34;
     if (c.locked) { this.text('NOT YET HOSTED', lx, y, INK.h); this.para('Host this microbe once in the wild and it can be your first partner.', lx, y + 14, 124); }
     else {
       if (c.hard) this.text('HARD START', lx, y - 14, INK.g); this.text(S.name, lx, y, INK.H); this.text(S.latin, lx, y + 12, INK.g); this.para(S.does, lx, y + 28, 124, INK.h); this.text('IN THE WILD', cx + 78, y, INK.g); this.para(S.fact, cx + 78, y + 12, min(126, W - cx - 86), INK.h);
-      const q = 32 + ((this.t >> 5) & 1); R.draw('ui', 'sym_' + c.k, 0, round(R.w / 2) + q, my - 14, 1, 1, 1, 1, 0, 1); this.ticks(round(R.w / 2) + q - 9, my - 23, 19, 19, INK.g); for (let i = 16; i < 24; i += 2) this.rect(round(R.w / 2) + i, my - 5 - floor((i - 16) / 2), 1, 1, INK.U);
+      const q = 27 + ((this.t >> 5) & 1); R.draw('ui', 'sym_' + c.k, 0, round(R.w / 2) + q, my - 14, 1, 1, 1, 1, 0, 1); this.ticks(round(R.w / 2) + q - 9, my - 23, 19, 19, INK.g); for (let i = 11; i < 18; i += 2) this.rect(round(R.w / 2) + i, my - 5 - floor((i - 11) / 2), 1, 1, INK.U);
     }
     const n = list.length, sw = 30, x0 = round(cx - n * sw / 2), ty = R.h - 58; list.forEach((o, i) => { const x = x0 + i * sw, on = i === sel; this.ticks(x + 2, ty, 26, 26, on ? INK.H : INK.d, on ? 5 : 3); if (o.locked) { for (const [a, b] of [[12, 12], [15, 12], [12, 15], [15, 15]]) this.rect(x + a, ty + b, 1, 1, INK.d); } else R.draw('ui', 'sym_' + o.k, 0, x + 15, ty + 13); this.hit(x, ty, sw, 26, i); });
     this.text(`${this.key('pick')} choose    ${this.key('ok')} let it in    ${this.act('back', 'back')}`, cx, R.h - 18, INK.g, 1, .5);
@@ -387,13 +396,13 @@ export class UI {
   cardRects(n) { const R = this.R, w = 124, g = 8, h = R.h < 254 ? 84 : 108, x0 = round((R.w - n * w - (n - 1) * g) / 2), y = R.h < 254 ? R.h - h - 8 : min(R.h - h - 20, round(R.h / 2) - 2); return Array.from({ length: n }, (_, i) => ({ x: x0 + i * (w + g), y, w, h })); }
   draft(cards, sel, s, lock = 0) {
     const R = this.R, H = R.h, W = R.w; if (lock > 14) { const q = round(H / 2 * (1 - (lock - 14) / 14)); this.rect(0, 0, W, q, INK.k); this.rect(0, H - q, W, q, INK.k); return; }
-    this.black(); const c = cards[sel] || cards[0], rs = this.cardRects(cards.length), top = rs[0].y; const tight = rs[0].h < 100, ds = tight ? 1 : 2, dy = tight ? 22 : 32, fy = max(tight ? 15 : 20, top - 118), fx = round((W - 356) / 2);
+    this.black(); const c = cards[sel] || cards[0], rs = this.cardRects(cards.length), top = rs[0].y; const tight = rs[0].h < 100, ic = tight ? 'sym_' : 'card_', dy = tight ? 22 : 32, fy = max(tight ? 15 : 20, top - 118), fx = round((W - 356) / 2);
     this.text(s.pending > 1 ? `DIVISION, ${s.pending - 1} more` : 'DIVISION', fx, fy - 13, INK.H); if (this.feed) this.text(this.feed, W / 2, fy - 13, INK.h, 1, .5); this.text(`cell ${s.s.cells.length + 1}${s.s.cells.length < s.st.need ? ` of ${s.st.need}` : ''}`, fx + 356, fy - 13, INK.g, 1, 1);
     this.flow.big(s, fx, fy, c.type === 'copy' || c.type === 'gene' || c.type === 'evolve' ? c.k : null, c.type === 'syntrophy' ? c.k : null); this.text(this.flow.effect(s, c), W / 2, top - 14, INK.h, 1, .5);
     rs.forEach((r, i) => {
       const q = cards[i], on = i === sel, S = SYM[q.k], syn = q.type === 'syntrophy' && SYN[q.k]; this.plate(r.x, r.y, r.w, r.h, on ? INK.H : INK.d); if (on) { this.rect(r.x, r.y, r.w, 1, INK.H); this.rect(r.x, r.y + r.h - 1, r.w, 1, INK.H); } this.hit(r.x, r.y - 2, r.w, r.h + 4, i);
       this.text(TYPE[q.type] || q.type.toUpperCase(), r.x + 7, r.y + 7, INK.g); this.text(i + 1, r.x + r.w - 7, r.y + 7, INK.g, 1, 1);
-      if (S) R.draw('ui', 'sym_' + q.k, 0, r.x + r.w / 2, r.y + dy, 1, 1, 1, 1, 0, ds); else if (syn) { R.draw('ui', 'sym_' + syn.a, 0, r.x + r.w / 2 - 20, r.y + dy, 1, 1, 1, 1, 0, ds); R.draw('ui', 'sym_' + syn.b, 0, r.x + r.w / 2 + 20, r.y + dy, 1, 1, 1, 1, 0, ds); this.rect(r.x + r.w / 2 - 5, r.y + dy, 11, 1, INK.U); } else R.draw('ui', R.spr['mut_' + q.k] ? 'mut_' + q.k : 'nucleus', 0, r.x + r.w / 2, r.y + dy, 1, 1, 1, 1, 0, ds);
+      if (S) R.draw('ui', ic + q.k, 0, r.x + r.w / 2, r.y + dy); else if (syn) { R.draw('ui', ic + syn.a, 0, r.x + r.w / 2 - 22, r.y + dy); R.draw('ui', ic + syn.b, 0, r.x + r.w / 2 + 22, r.y + dy); this.rect(r.x + r.w / 2 - 5, r.y + dy, 11, 1, INK.U); } else R.draw('ui', R.spr['mut_' + q.k] ? 'mut_' + q.k : 'nucleus', 0, r.x + r.w / 2, r.y + dy); if (!S && !syn && !tight) { const X = round(r.x + r.w / 2), Y = r.y + dy; R.draw('ui', 'ring12', 0, X, Y, ...(on ? INK.h : INK.g)); for (const d of [-1, 1]) { this.rect(X + d * 15 - 2, Y, 5, 1, INK.g); this.rect(X, Y + d * 14 - (d > 0 ? 0 : 1), 1, 2, INK.g); } }
       const lv = q.lv > 1 ? ' ' + q.lv : ''; this.text((S ? S.name : q.name) + (S ? '' : lv), r.x + 7, r.y + (tight ? 31 : 50), on ? INK.H : INK.h); this.cardBody(s, q, r, r.y + (tight ? 42 : 63), tight, on);
     });
     this.text(`${cards.length > 1 ? `${this.key('pick')} choose    ` : ''}${this.key('ok')} divide`, W / 2, tight ? H + 9 : H - 13, INK.g, 1, .5);
@@ -401,7 +410,7 @@ export class UI {
 
   // What a card gives, in one glance: a new step (its name and what it does), or how far the next step is; which ink it brings; what it completes.
   cardBody(s, q, r, y, tight, on) {
-    const x = r.x + 7, w = r.w - 14, S = SYM[q.k], fy = r.y + r.h - (tight ? 11 : 14), fits = t => !tight || this.wrap(t, w).length < 4, foot = (t, c) => { if (fits(q.desc)) this.text(t, x, fy, c); }, info = (k, n) => s.tierInfo?.(k, n);
+    const x = r.x + 7, w = r.w - 14, S = SYM[q.k], fy = r.y + r.h - (tight ? 11 : 14), fits = t => !tight || this.wrap(t, w).length < 4, foot = (t, c) => { if (fits(q.desc)) this.text(t, x, fy, c); }, info = (k, n) => s.tierInfo(k, n);
     if (S && (q.type === 'copy' || q.type === 'evolve') && info(q.k)) {
       const a = info(q.k), b = info(q.k, 1), up = b.tier > a.tier; this.pips(r.x + r.w - 25, r.y + (tight ? 32 : 51) - (tight ? 0 : 20), b.tier, up);
       if (up) { this.text('NEW: ' + b.now.name.toUpperCase(), x, y, INK.U); this.para(b.now.short || b.now.desc, x, y + 11, w, INK.h); }
@@ -409,7 +418,7 @@ export class UI {
       return;
     }
     if (S) { // a new partner: what it does, and which ink its presence gives to every attack
-      this.para(S.does, x, y, w, INK.g); const n = D.FROM_INK?.[q.k], ink = n && D.INKS[n - 1], own = s.pays || [], other = ink && !own.some(o => o.ink === ink) && own.find(o => o.ink !== ink);
+      this.para(S.does, x, y, w, INK.g); const n = D.FROM_INK[q.k], ink = n && D.INKS[n - 1], own = s.pays || [], other = ink && !own.some(o => o.ink === ink) && own.find(o => o.ink !== ink);
       if (ink && fits(S.does)) { this.rect(x, fy + 1, 5, 5, this.ink(ink)); this.text(other ? `${D.INK[ink].name} + ${D.INK[other.ink].name.toLowerCase()} explode` : `Attacks carry ${D.INK[ink].name.toLowerCase()}`, x + 9, fy, other ? INK.U : INK.h); } return;
     }
     this.para(q.desc, x, y, w, on ? INK.h : INK.g);
@@ -432,13 +441,13 @@ export class UI {
   pause(items, sel, s, saved, gone) {
     const R = this.R, w = min(R.w - 12, 424), h = min(R.h - 12, 240), f = this.frame(gone ? 'CONTROLLER DISCONNECTED' : 'PAUSED', w, h), x = f.x + 14, X = f.x + 166, end = f.x + w - 14, n = this.flow.count(s); this.text(`${s.st.name}, ${s.s.cells.length} cells`, end, f.y + 12, INK.g, 1, 1); this.menu(items, sel, f.x + 24, f.y + 33);
     // left: the inks your attacks carry, and the links you made
-    let y = f.y + 40 + items.length * 14; const pays = s.pays || []; if (pays.length) { this.text('ATTACKS CARRY', x, y, INK.g); y += 11; let q = x; for (const p of pays) { const t = D.INK?.[p.ink]?.name || p.ink, l = this.width(t) + 16; if (q + l > X - 12) { q = x; y += 11; } this.rect(q, y + 1, 5, 5, this.ink(p.ink)); this.text(t, q + 8, y, INK.h); q += l; } y += 11; if (pays.length > 1) { this.text('Two on one enemy explode.', x, y, INK.U); y += 11; } y += 4; }
+    let y = f.y + 40 + items.length * 14; const pays = s.pays || []; if (pays.length) { this.text('ATTACKS CARRY', x, y, INK.g); y += 11; let q = x; for (const p of pays) { const t = D.INK[p.ink]?.name || p.ink, l = this.width(t) + 16; if (q + l > X - 12) { q = x; y += 11; } this.rect(q, y + 1, 5, 5, this.ink(p.ink)); this.text(t, q + 8, y, INK.h); q += l; } y += 11; if (pays.length > 1) { this.text('Two on one enemy explode.', x, y, INK.U); y += 11; } y += 4; }
     const syn = [...s.run.syn].filter(k => SYN[k]), foot = f.y + h - 41; if (syn.length) { if (y + 11 < foot) { this.text(s.combo && COMBO[s.combo] ? COMBO[s.combo].name.toUpperCase() : 'SYNTROPHIES', x, y, s.combo ? INK.U : INK.g); y += 11; } for (const k of syn) { if (y + 9 > foot) break; const c = s.combo && COMBO[s.combo]?.needs; this.text(SYN[k].name, x, y, c && (!Array.isArray(c) || c.includes(k)) ? INK.U : INK.h); y += 10; } }
     // right: every partner, its step, and how far the next one is
-    const K = Object.keys(n).filter(k => SYM[k]).map(k => ({ k, i: s.tierInfo?.(k) })).filter(q => q.i).sort((a, b) => b.i.tier - a.i.tier || b.i.score - a.i.score), room = foot - f.y - 33, lh = K.length * 23 <= room ? 23 : max(12, floor(room / max(1, K.length))), thin = lh < 21; this.rect(X - 8, f.y + 31, 1, foot - f.y - 37, INK.d);
+    const K = Object.keys(n).filter(k => SYM[k]).map(k => ({ k, i: s.tierInfo(k) })).filter(q => q.i).sort((a, b) => b.i.tier - a.i.tier || b.i.score - a.i.score), room = foot - f.y - 33, lh = K.length * 23 <= room ? 23 : max(12, floor(room / max(1, K.length))), thin = lh < 21; this.rect(X - 8, f.y + 31, 1, foot - f.y - 37, INK.d);
     K.forEach(({ k, i }, q) => { const Y = f.y + 33 + q * lh; if (Y + 9 > foot) return; R.draw('ui', 'sym_' + k, 0, X + 6, Y + (thin ? 4 : 8)); this.text(`${n[k]}x`, X + 17, Y, INK.g); const e = this.text(i.now.name, X + 34, Y, i.tier ? INK.H : INK.h); this.pips(end - 17, Y + 1, i.tier); const nx = i.next ? `${i.next.left} more: ${i.next.name}` : 'complete'; if (thin) this.text(nx, end - 24, Y, INK.g, 1, 1); else { this.text(nx, end - 24, Y, INK.g, 1, 1); this.text(this.fit(i.now.short || i.now.desc, end - X - 34), X + 34, Y + 10, INK.g); } });
     if (!K.length) this.para('No partners yet. A partner you host shows up here with its next step.', X, f.y + 33, end - X, INK.g);
-    this.rect(x, foot - 1, w - 28, 1, INK.d); const tip = gone ? 'Turn it on again, or play on with the keyboard.' : saved && sel === 2 ? 'You can continue this run later, from the start of this layer.' : this.pads?.unknown() ? 'This controller has an unknown layout. Set it up under Settings, Controller.' : ''; this.para(tip || RULE[floor(s.tick / 7) % RULE.length].replace(/^Hold /, `Hold ${this.key('swap').replace('HOLD ', '')} `), x, foot + 5, w - 28, INK.h); this.text(`seed ${s.seed}`, end, f.y + h - 14, INK.g, 1, 1); this.hint(x, f.y + h - 14, w - 100);
+    this.rect(x, foot - 1, w - 28, 1, INK.d); const tip = gone ? 'Turn it on again, or play on with the keyboard.' : saved && sel === 2 ? 'You can continue this run later, from the start of this layer.' : this.pads?.unknown() ? 'This controller has an unknown layout. Set it up under Settings, Controller.' : ''; this.para(tip || RULE[floor(s.tick / 7) % RULE.length].replace(/^Hold /, `Hold ${this.key('swap').replace('HOLD ', '')} `), x, foot + 5, w - 28, INK.h); this.text(`seed ${String(s.seed).padStart(6, '0')}`, end, f.y + h - 14, INK.g, 1, 1); this.hint(x, f.y + h - 14, w - 100);
   }
   fit(t, w) { if (this.width(t) <= w) return t; const l = this.wrap(t, w - 8)[0]; return l + '...'; }
   settings(rows, sel) {
@@ -472,13 +481,15 @@ export class UI {
     if (Q > view) { const h = round(view * view / Q); this.rect(x + 137, T1, 1, view, INK.s); this.rect(x + 137, T1 + round((view - h) * off / (Q - view)), 1, h, INK.g); }
     this.hint(x, min(R.h - 12, y + 248), w, 'choose', true);
     const px = x + 146, pw = w - 146, py = y + 38, big = y => { this.ticks(px, py, pw, 78, INK.d, 5); return y; }; big();
-    const mid = px + pw / 2, spr = (n, X, sc) => { if (R.spr[n]) R.draw('ui', n, 0, X, py + 39, 1, 1, 1, 1, 0, sc); };
+    const mid = px + pw / 2, spr = (n, X) => { if (R.spr[n]) R.draw('ui', n, 0, X, py + 39); };
+    // a small species is shown the way a slide shows it: many of them, at the size they have in the water
+    const herd = (n, key) => { const f = R.spr[n]?.[0]; if (!f) return; const Q = R.spr[key]?.length >= 16 && f.h < 30 ? key : n, w = max(f.w, 8), h = max(f.h, 8), turn = Q !== n || R.spr[n].length >= 16, s = turn ? max(w, h) : 0; if (f.h > 38 || f.w > pw * .3) return spr(n, mid); const at = [[mid, py + 39]]; R.draw('ui', Q, 0, mid, py + 39); for (let i = 1; i < 46 && at.length < 16; i++) { const a = i * 2.4 + n.length, l = sqrt(i / 46), x = round(mid + Math.cos(a) * l * (pw / 2 - 10 - w / 2)), y = round(py + 39 + Math.sin(a) * l * (37 - h / 2)); if (at.some(([p, q]) => turn ? hypot(p - x, q - y) < s * 1.12 : abs(p - x) < w + 3 && abs(q - y) < h + 3)) continue; at.push([x, y]); R.draw('ui', Q, turn ? (at.length * 5) % 16 : 0, x, y, 1, 1, 1, 1, turn ? 0 : at.length & 1); } };
     if (!c.on) { this.text('No specimen', mid, py + 35, INK.g, 1, .5); this.para(c.combo ? 'Keep the right syntrophies alive at the same time.' : tab === 1 ? 'Host both partners at once, then divide.' : tab === 0 ? 'Meet it in the wild.' : tab === 2 ? 'Bring it into the field of view.' : c.k === 'seal' ? 'Something closes the way up. Grow, then push.' : c.act ? 'Brine and oxygen do not mix. Arrive fast.' : 'Climb.', px, py + 90, pw); }
-    else if (tab === 0) { const S = SYM[c.k]; spr('sym_' + c.k, mid, 4); let q = py + 88; this.text(S.latin, px, q, INK.g); this.text(S.verb.replace(/>/g, '→'), px, q + 13, COL[c.k]); q = this.para(S.does, px, q + 27, pw, INK.h); this.para(S.fact, px, q + 5, pw); this.text(save.hosted.includes(c.k) ? 'Hosted. Available as a first partner where it can live.' : 'Seen, never hosted.', px, min(R.h - 26, y + 234), INK.g); }
-    else if (c.combo) { const S = COMBO[c.k], need = Array.isArray(S.needs) ? S.needs : [], P = [...new Set(need.flatMap(k => [SYN[k].a, SYN[k].b]))]; if (P.length) P.forEach((k, i) => R.draw('ui', 'sym_' + k, 0, mid + (i - (P.length - 1) / 2) * 40 | 0, py + 39, 1, 1, 1, 1, 0, 3)); else this.text(`${S.needs} SYNTROPHIES`, mid, py + 35, INK.H, 1, .5); let q = py + 88; q = this.para(need.length ? need.map(k => SYN[k].name).join(' + ') : `Any ${S.needs} syntrophies at once`, px, q, pw, INK.g); q = this.para(S.desc, px, q + 4, pw, INK.h); this.para(S.fact, px, q + 5, pw); }
-    else if (tab === 1) { const S = SYN[c.k]; spr('sym_' + S.a, mid - 40, 4); spr('sym_' + S.b, mid + 40, 4); this.rect(mid - 12, py + 39, 25, 1, INK.U); let q = py + 88; this.text(`${SYM[S.a].name} + ${SYM[S.b].name}`, px, q, INK.g); q = this.para(S.desc, px, q + 14, pw, INK.h); this.para(S.fact, px, q + 5, pw); }
+    else if (tab === 0) { const S = SYM[c.k]; spr('pic_' + c.k, mid); let q = py + 88; this.text(S.latin, px, q, INK.g); this.text(S.verb.replace(/>/g, '→'), px, q + 13, COL[c.k]); q = this.para(S.does, px, q + 27, pw, INK.h); this.para(S.fact, px, q + 5, pw); this.text(save.hosted.includes(c.k) ? 'Hosted. Available as a first partner where it can live.' : 'Seen, never hosted.', px, min(R.h - 26, y + 234), INK.g); }
+    else if (c.combo) { const S = COMBO[c.k], need = Array.isArray(S.needs) ? S.needs : [], P = [...new Set(need.flatMap(k => [SYN[k].a, SYN[k].b]))]; if (P.length) P.forEach((k, i) => R.draw('ui', 'card_' + k, 0, mid + (i - (P.length - 1) / 2) * 40 | 0, py + 39)); else this.text(`${S.needs} SYNTROPHIES`, mid, py + 35, INK.H, 1, .5); let q = py + 88; q = this.para(need.length ? need.map(k => SYN[k].name).join(' + ') : `Any ${S.needs} syntrophies at once`, px, q, pw, INK.g); q = this.para(S.desc, px, q + 4, pw, INK.h); this.para(S.fact, px, q + 5, pw); }
+    else if (tab === 1) { const S = SYN[c.k]; spr('pic_' + S.a, mid - 44); spr('pic_' + S.b, mid + 44); this.rect(mid - 12, py + 39, 25, 1, INK.U); let q = py + 88; this.text(`${SYM[S.a].name} + ${SYM[S.b].name}`, px, q, INK.g); q = this.para(S.desc, px, q + 14, pw, INK.h); this.para(S.fact, px, q + 5, pw); }
     else if (tab === 2) {
-      const o = c.o, n = R.spr['plate_' + o.k] ? 'plate_' + o.k : SPR[o.k] || o.k, f = R.spr[n]?.[0], web = MEAL[o.k], end = min(R.h - 14, y + 246); spr(n, mid, max(1, min(6, floor(66 / (f?.h || 9)), floor((pw - 16) / (f?.w || 9)))));
+      const o = c.o, n = R.spr['plate_' + o.k] ? 'plate_' + o.k : SPR[o.k] || o.k, web = MEAL[o.k], end = min(R.h - 14, y + 246); herd(n, o.k);
       this.text(o.n, px, py + 84, INK.H); this.text(ROLE[o.role][1], px + pw, py + 84, o.role === 'threat' ? INK.c : o.role === 'helps' ? INK.H : o.role === 'prey' ? INK.U : INK.g, 1, 1);
       // The food web, at the foot of the page. A species you have not met stays a number.
       const F = [['Eats', web.eats], ['Eaten by', web.by], ['Also in', o.at === 9 ? [] : o.home.slice(1).map(l => ({ g: STRATA[l].name, sure: 1 }))]].filter(q => q[1].length), fy = end - F.length * 11; F.forEach(([a, L], i) => { this.text(a, px, fy + i * 11, INK.g); this.text(this.some(L, pw - 48), px + 48, fy + i * 11, a === 'Eats' ? INK.U : INK.h); }); if (F.length) this.rect(px, fy - 5, pw, 1, INK.d);
@@ -493,7 +504,7 @@ export class UI {
   cause(s) { const k = s.run.killer, n = s.s.cells.length - 1; return `Killed by ${CAUSE[k] || k || 'the water'}. ${n > 0 ? `Your nucleus died, and the other ${n === 1 ? 'cell' : n + ' cells'} with it.` : 'Your nucleus was the last cell.'}`; }
   end(s, won, hist = [], better = false, items = [], sel = 0, peak = s.s.cells.length, grow = 1) {
     const R = this.R, W = R.w, w = min(440, W - 24), x = round((W - w) / 2), y = 10, K = won ? PAPER : INK; if (won) this.rect(0, 0, W, R.h, INK.H); else this.black();
-    this.text(won ? 'YOU REACHED THE LIGHT' : 'EXTINCT', x, y, won ? K.H : INK.c); this.text(better ? 'best specimen so far' : '', x + w, y, K.g, 1, 1);
+    this.text(won ? 'YOU REACHED THE LIGHT' : 'EXTINCT', x, y, won ? K.H : INK.c); this.text(`${better ? 'best specimen so far.  ' : ''}Seed ${String(s.seed).padStart(6, '0')}`, x + w, y, K.g, 1, 1);
     this.text(won ? 'You let others in. Together you are something new.' : this.cause(s), x, y + 13, K.h);
     this.text(`${s.st.name}, ${s.st.age} ago.  ${peak} ${peak === 1 ? 'cell' : 'cells'} at most.  ${s.run.kills} lysed.  ${s.run.lost} lost.  ${floor(s.run.time / 3600)} min ${floor(s.run.time / 60) % 60} s`, x, y + 25, K.g);
     this.tree(s, hist, x, y + 44, w, R.h - 98, won, K, grow); if (grow < 1) return;
