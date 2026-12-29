@@ -33,6 +33,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let f = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         window = NSWindow(contentRect: f.insetBy(dx: f.width * 0.06, dy: f.height * 0.06),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false // closing must not free it: quitting still hides it
         window.title = "Symbiosis"; window.backgroundColor = .black; window.collectionBehavior = .fullScreenPrimary
         window.contentMinSize = NSSize(width: 800, height: 500)
         web = WKWebView(frame: .zero, configuration: c); web.navigationDelegate = self
